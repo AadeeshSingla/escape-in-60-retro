@@ -4,11 +4,14 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 15, time: 50, keys: 1, boosters: 2, shields: 1, enemies: 2, safeDist: 5, hitTimePenalty: 4, hitScorePenalty: 150, chaserInterval: 0.34, patrolInterval: 0.48, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 17, time: 52, keys: 2, boosters: 2, shields: 1, enemies: 3, safeDist: 6, hitTimePenalty: 5, hitScorePenalty: 150, chaserInterval: 0.27, patrolInterval: 0.38, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 19, time: 55, keys: 3, boosters: 2, shields: 1, enemies: 4, safeDist: 6, hitTimePenalty: 6, hitScorePenalty: 150, chaserInterval: 0.22, patrolInterval: 0.30, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 15, time: 46, keys: 1, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 5, hitTimePenalty: 4, hitScorePenalty: 150, chaserInterval: 0.29, patrolInterval: 0.38, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 17, time: 48, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 5, hitScorePenalty: 150, chaserInterval: 0.23, patrolInterval: 0.32, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 19, time: 50, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 6, hitTimePenalty: 6, hitScorePenalty: 150, chaserInterval: 0.19, patrolInterval: 0.25, fog: true,  ping: true,  randomExit: true  }
   };
-  const MAX_HITS = 3;
+  const MAX_HP = 100;
+  const WALL_DMG = 5;
+  const GUARDIAN_DMG = 35;
+  const HEAL_AMOUNT = 35;
   const ORG_EMOJIS = ["🚀", "👾", "🤖", "⚡", "🏆", "🔥", "🛸", "💎", "😎", "🎮"];
 
   // Custom 16x16-style pixel runners (drawn on canvas — zero OS emojis!)
@@ -81,6 +84,10 @@
     shieldBreak() {
       this.tone(700, 0.09, "triangle", 0.08, -320);
       setTimeout(() => this.tone(360, 0.12, "sawtooth", 0.06, -160), 55);
+    }
+    heal() {
+      this.tone(494, 0.08, "sine", 0.07, 140);
+      setTimeout(() => this.tone(740, 0.14, "sine", 0.07, 180), 70);
     }
     respawn() {
       [392, 330, 262, 196].forEach((f, i) => setTimeout(() => this.tone(f, 0.12, "square", 0.06), i * 60));
@@ -294,9 +301,11 @@
     keys: [],
     boosters: [],
     shields: [],
+    heals: [],
     enemies: [],
     hasShield: false,
-    hits: 0,
+    hp: MAX_HP,
+    wallDmgCooldown: 0,
     hitPenaltyScore: 0,
     invulnTimer: 0,
     speedBuffTimer: 0,
@@ -490,6 +499,12 @@
       used.add(`${cell.x},${cell.y}`);
       state.shields.push({ ...cell, collected: false });
     }
+    state.heals = [];
+    for (let i = 0; i < cfg.heals; i++) {
+      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, 4);
+      used.add(`${cell.x},${cell.y}`);
+      state.heals.push({ ...cell, collected: false });
+    }
     state.enemies = [];
     for (let i = 0; i < cfg.enemies; i++) {
       const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, cfg.safeDist);
@@ -509,7 +524,8 @@
       });
     }
     state.hasShield = false;
-    state.hits = 0;
+    state.hp = MAX_HP;
+    state.wallDmgCooldown = 0;
     state.hitPenaltyScore = 0;
     state.invulnTimer = 0;
     state.speedBuffTimer = 0;
@@ -565,9 +581,11 @@
     $("hud-moves").textContent = String(state.moves).padStart(3, "0");
     $("hud-keys").textContent = `${state.keysCollected}/${cfg.keys}`;
 
-    const hitsPill = $("hud-hits-status");
-    hitsPill.textContent = `HITS ${state.hits}/${MAX_HITS}`;
-    hitsPill.className = "hits-pill" + (state.hits === 0 ? " safe" : "");
+    const hpFill = $("hud-hp-fill");
+    const hpPct = Math.max(0, Math.min(100, (state.hp / MAX_HP) * 100));
+    hpFill.style.width = `${hpPct}%`;
+    hpFill.className = "hp-fill" + (hpPct <= 35 ? " low" : hpPct <= 65 ? " warn" : "");
+    $("hud-hp-text").textContent = String(Math.max(0, Math.round(state.hp)));
 
     $("hud-shield-status").classList.toggle("hidden", !state.hasShield);
 
@@ -700,17 +718,17 @@
     }
 
     const cfg = DIFFICULTIES[state.diff];
-    state.hits += 1;
+    state.hp = Math.max(0, state.hp - GUARDIAN_DMG);
     state.timeLeft = Math.max(0, state.timeLeft - cfg.hitTimePenalty);
     state.hitPenaltyScore += cfg.hitScorePenalty;
-    state.speedDebuffTimer = 2.5;
+    state.speedDebuffTimer = 2.4;
     state.speedBuffTimer = 0;
     state.shake = 0.24;
     spawnBurst(state.player.x, state.player.y, "#ff4f6d", 16);
 
-    if (state.hits >= MAX_HITS) {
-      // 3rd unshielded hit: respawn player at start & reset hit counter
-      state.hits = 0;
+    if (state.hp <= 0) {
+      // HP depleted: respawn player at start & restore HP
+      state.hp = MAX_HP;
       state.player.x = 1;
       state.player.y = 1;
       state.player.rx = 1;
@@ -721,7 +739,7 @@
       spawnPopup(1, 1, "RESPAWN!", "#ffd447");
       sfx.respawn();
     } else {
-      spawnPopup(state.player.x, state.player.y, `-${cfg.hitTimePenalty}s HIT!`, "#ff4f6d");
+      spawnPopup(state.player.x, state.player.y, `-${GUARDIAN_DMG}HP`, "#ff4f6d");
       sfx.hit();
     }
     updateHUD();
@@ -740,6 +758,24 @@
       state.shake = 0.14;
       spawnBurst(state.player.x + dx * 0.35, state.player.y + dy * 0.35, "#ff4f6d", 5);
       sfx.bump();
+      if (state.wallDmgCooldown <= 0) {
+        state.wallDmgCooldown = 0.28;
+        state.hp = Math.max(0, state.hp - WALL_DMG);
+        spawnPopup(state.player.x, state.player.y, `-${WALL_DMG}HP`, "#ff9f43");
+        if (state.hp <= 0) {
+          state.hp = MAX_HP;
+          state.player.x = 1;
+          state.player.y = 1;
+          state.player.rx = 1;
+          state.player.ry = 1;
+          state.heldDir = null;
+          state.inputBuffer = null;
+          spawnBurst(1, 1, "#ffd447", 22);
+          spawnPopup(1, 1, "RESPAWN!", "#ffd447");
+          sfx.respawn();
+        }
+        updateHUD();
+      }
       state.moveCooldown = 0.045;
       return false;
     }
@@ -750,7 +786,7 @@
     state.trail.push({ x: nx, y: ny, age: 0 });
     if (state.trail.length > 26) state.trail.shift();
     const speedMode = state.speedBuffTimer > 0 ? 1 : state.speedDebuffTimer > 0 ? -1 : 0;
-    state.moveCooldown = speedMode > 0 ? 0.078 : speedMode < 0 ? 0.220 : 0.130;
+    state.moveCooldown = speedMode > 0 ? 0.068 : speedMode < 0 ? 0.195 : 0.115;
     if (speedMode > 0) spawnBurst(nx, ny, "#38bdf8", 4);
     sfx.step(speedMode);
 
@@ -774,6 +810,17 @@
         spawnBurst(nx, ny, "#34f5a1", 16);
         spawnPopup(nx, ny, "SHIELD!", "#34f5a1");
         sfx.shield();
+      }
+    }
+
+    // Check heal booster pickup (+35 HP)
+    for (const hl of state.heals) {
+      if (!hl.collected && hl.x === nx && hl.y === ny) {
+        hl.collected = true;
+        state.hp = Math.min(MAX_HP, state.hp + HEAL_AMOUNT);
+        spawnBurst(nx, ny, "#ff6b9d", 16);
+        spawnPopup(nx, ny, `+${HEAL_AMOUNT}HP`, "#ff6b9d");
+        sfx.heal();
       }
     }
 
@@ -971,6 +1018,23 @@
       targetCtx.fillStyle = "#eafff5";
       targetCtx.fillRect(sx2 - 2, sy2 - 4, 4, 8);
       targetCtx.fillRect(sx2 - 4, sy2 - 2, 8, 4);
+    }
+
+    // Heal Boosters (pink/gold pixel heart)
+    for (const hl of (opts.heals || [])) {
+      if (hl.collected) continue;
+      const hx = ox + hl.x * tile + tile / 2;
+      const hy = oy + hl.y * tile + tile / 2 + Math.sin(t * 6.5 + 2) * 1.8;
+      targetCtx.fillStyle = "rgba(255, 107, 157, 0.24)";
+      targetCtx.beginPath();
+      targetCtx.arc(hx, hy, tile * 0.34, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.fillStyle = "#ff6b9d";
+      const s = Math.max(3, Math.round(tile * 0.14));
+      targetCtx.fillRect(hx - s * 1.4, hy - s * 0.9, s * 1.2, s * 1.1);
+      targetCtx.fillRect(hx + s * 0.2, hy - s * 0.9, s * 1.2, s * 1.1);
+      targetCtx.fillRect(hx - s * 1.1, hy, s * 2.2, s * 0.9);
+      targetCtx.fillRect(hx - s * 0.5, hy + s * 0.8, s, s * 0.7);
     }
 
     // Guardians / Enemies (minimal pulsing coral pixel invader, smoothly interpolated)
@@ -1247,6 +1311,7 @@
         if (state.speedBuffTimer > 0) state.speedBuffTimer = Math.max(0, state.speedBuffTimer - dt);
         if (state.speedDebuffTimer > 0) state.speedDebuffTimer = Math.max(0, state.speedDebuffTimer - dt);
         if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+        if (state.wallDmgCooldown > 0) state.wallDmgCooldown = Math.max(0, state.wallDmgCooldown - dt);
         const intense = state.timeLeft <= 20.0;
         const allDirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
         for (const en of state.enemies) {
@@ -1371,6 +1436,7 @@
           runnerId: state.runner,
           boosters: state.boosters,
           shields: state.shields,
+          heals: state.heals,
           hasShield: state.hasShield,
           invulnTimer: state.invulnTimer,
           enemies: state.enemies
