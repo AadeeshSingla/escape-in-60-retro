@@ -4,9 +4,9 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 15, time: 46, keys: 1, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 5, hitTimePenalty: 4, hitScorePenalty: 150, chaserInterval: 0.29, patrolInterval: 0.38, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 17, time: 48, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 5, hitScorePenalty: 150, chaserInterval: 0.23, patrolInterval: 0.32, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 19, time: 50, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 6, hitTimePenalty: 6, hitScorePenalty: 150, chaserInterval: 0.19, patrolInterval: 0.25, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 17, time: 60, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 4, hitScorePenalty: 150, chaserInterval: 0.28, patrolInterval: 0.36, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 19, time: 70, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 5, hitScorePenalty: 150, chaserInterval: 0.22, patrolInterval: 0.30, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 21, time: 80, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 6, hitScorePenalty: 150, chaserInterval: 0.19, patrolInterval: 0.25, fog: true,  ping: true,  randomExit: true  }
   };
   const MAX_HP = 100;
   const WALL_DMG = 5;
@@ -220,8 +220,8 @@
       }
     }
     carve(1, 1);
-    // Open ~10% more extra loops so there are multiple route combinations
-    const loops = Math.floor(size * 0.95);
+    // Extra loops for multiple route combinations
+    const loops = Math.floor(size * 0.85);
     for (let i = 0; i < loops; i++) {
       const rx = 2 + Math.floor(Math.random() * (size - 4));
       const ry = 2 + Math.floor(Math.random() * (size - 4));
@@ -483,7 +483,7 @@
     const used = new Set(["1,1", `${state.exit.x},${state.exit.y}`]);
     state.keys = [];
     for (let i = 0; i < cfg.keys; i++) {
-      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, 4);
+      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, 6);
       used.add(`${cell.x},${cell.y}`);
       state.keys.push({ ...cell, collected: false });
     }
