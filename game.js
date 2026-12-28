@@ -25,87 +25,141 @@
     { id: "gem",     name: "CYBER GEM", primary: "#ff4f9a", secondary: "#a855f7", eye: "#fff5f9" }
   ];
 
-  // ===================== SOUND SYNTH (Web Audio) =====================
+  // ===================== SOUND SYNTH (Web Audio — Compressor + Noise + Dynamic Music) =====================
   class RetroAudio {
     constructor() {
       this.ctx = null;
+      this.master = null;
+      this.noiseBuf = null;
       this.enabled = true;
     }
     ensure() {
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) this.ctx = new AC();
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.78;
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.value = -14;
+        comp.knee.value = 12;
+        comp.ratio.value = 6;
+        this.master.connect(comp);
+        comp.connect(this.ctx.destination);
+        // Cached 0.5s white noise buffer for thuds, hits, shield breaks, hi-hats
+        const len = Math.floor(this.ctx.sampleRate * 0.5);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       }
       if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
     }
-    tone(freq, dur, type = "square", vol = 0.06, slide = 0) {
+    toneAt(freq, dur, type = "square", vol = 0.06, startOffset = 0, slideTo = null, filterHz = 0) {
       if (!this.enabled) return;
       this.ensure();
-      if (!this.ctx) return;
-      const now = this.ctx.currentTime;
+      if (!this.ctx || !this.master) return;
+      const t0 = this.ctx.currentTime + startOffset;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), now + dur);
-      gain.gain.setValueAtTime(vol, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + dur);
+      osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(35, slideTo), t0 + dur);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(vol, t0 + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      if (filterHz > 0) {
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = "lowpass";
+        flt.frequency.setValueAtTime(filterHz, t0);
+        osc.connect(flt);
+        flt.connect(gain);
+      } else {
+        osc.connect(gain);
+      }
+      gain.connect(this.master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    }
+    noise(dur, vol = 0.07, filterHz = 1200, filterType = "bandpass", startOffset = 0) {
+      if (!this.enabled) return;
+      this.ensure();
+      if (!this.ctx || !this.noiseBuf || !this.master) return;
+      const t0 = this.ctx.currentTime + startOffset;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = filterType;
+      flt.frequency.setValueAtTime(filterHz, t0);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(vol, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      src.connect(flt);
+      flt.connect(gain);
+      gain.connect(this.master);
+      src.start(t0);
+      src.stop(t0 + dur + 0.02);
     }
     step(speedMode = 0) {
-      const f = speedMode > 0 ? 440 : speedMode < 0 ? 210 : 320;
-      this.tone(f, 0.045, "square", 0.035, speedMode > 0 ? 110 : 40);
+      const f = speedMode > 0 ? 460 : speedMode < 0 ? 210 : 320;
+      this.toneAt(f, 0.042, "square", 0.03, 0, speedMode > 0 ? 590 : f + 35, 1800);
     }
-    bump() { this.tone(115, 0.09, "sawtooth", 0.05, -40); }
-    key()  {
-      this.tone(587, 0.08, "square", 0.07);
-      setTimeout(() => this.tone(880, 0.14, "square", 0.07), 70);
+    bump() {
+      this.noise(0.06, 0.11, 260, "lowpass");
+      this.toneAt(125, 0.09, "sawtooth", 0.065, 0, 52, 600);
+    }
+    key() {
+      this.toneAt(587, 0.08, "square", 0.065, 0);
+      this.toneAt(880, 0.16, "square", 0.07, 0.065);
+      this.toneAt(1760, 0.18, "sine", 0.035, 0.07);
     }
     unlock() {
-      [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.1, "square", 0.06), i * 65));
+      [523, 659, 784, 1046].forEach((f, i) => this.toneAt(f, i === 3 ? 0.28 : 0.10, "square", 0.06, i * 0.065));
+      this.toneAt(1568, 0.30, "sine", 0.035, 0.20);
     }
-    ping() { this.tone(740, 0.22, "sine", 0.03, 180); }
-    tick() { this.tone(880, 0.04, "square", 0.025); }
+    ping() { this.toneAt(740, 0.24, "sine", 0.035, 0, 960); }
+    tick() { this.toneAt(980, 0.04, "square", 0.03, 0, 720); }
     boost() {
-      this.tone(440, 0.08, "triangle", 0.08, 220);
-      setTimeout(() => this.tone(660, 0.14, "square", 0.07, 260), 65);
+      [440, 554, 659, 880, 1174].forEach((f, i) => this.toneAt(f, 0.09, "triangle", 0.07, i * 0.042, f * 1.15));
     }
     hit() {
-      this.tone(180, 0.14, "sawtooth", 0.08, -90);
-      setTimeout(() => this.tone(110, 0.16, "sawtooth", 0.07, -40), 70);
+      this.noise(0.15, 0.14, 900, "bandpass");
+      this.toneAt(200, 0.14, "sawtooth", 0.08, 0, 72);
+      this.toneAt(115, 0.18, "sawtooth", 0.07, 0.05, 48);
     }
     shield() {
-      this.tone(520, 0.08, "sine", 0.07, 260);
-      setTimeout(() => this.tone(780, 0.12, "triangle", 0.06, 200), 60);
+      this.toneAt(520, 0.10, "sine", 0.07, 0, 780);
+      this.toneAt(780, 0.14, "triangle", 0.06, 0.05, 1040);
     }
     shieldBreak() {
-      this.tone(700, 0.09, "triangle", 0.08, -320);
-      setTimeout(() => this.tone(360, 0.12, "sawtooth", 0.06, -160), 55);
+      this.noise(0.12, 0.10, 2600, "highpass");
+      this.toneAt(820, 0.11, "triangle", 0.08, 0, 240);
     }
     heal() {
-      this.tone(494, 0.08, "sine", 0.07, 140);
-      setTimeout(() => this.tone(740, 0.14, "sine", 0.07, 180), 70);
+      [523, 659, 784, 988].forEach((f, i) => this.toneAt(f, 0.22, "sine", 0.05, i * 0.035));
     }
     respawn() {
-      [392, 330, 262, 196].forEach((f, i) => setTimeout(() => this.tone(f, 0.12, "square", 0.06), i * 60));
+      [392, 330, 262, 196].forEach((f, i) => this.toneAt(f, 0.12, "square", 0.06, i * 0.06));
+      this.noise(0.12, 0.07, 500, "lowpass", 0.18);
     }
-    musicBeat(step, intense) {
+    musicBeat(step, intense, critical = false) {
       if (!this.enabled) return;
       const bass = intense ? [147, 175, 196, 220, 147, 220, 196, 175] : [110, 131, 147, 131];
       const f = bass[step % bass.length];
-      this.tone(f, intense ? 0.09 : 0.14, "triangle", intense ? 0.032 : 0.02);
-      if (intense && step % 2 === 1) {
-        this.tone(f * 2, 0.06, "square", 0.015);
+      this.toneAt(f, intense ? 0.09 : 0.16, "triangle", intense ? 0.036 : 0.024, 0, null, intense ? 1600 : 800);
+      if (step % 2 === 1) this.noise(0.028, intense ? 0.024 : 0.015, 6500, "highpass");
+      if (intense && step % 4 === 0) this.toneAt(110, 0.09, "sine", 0.06, 0, 42);
+      if (intense && step % 2 === 1) this.toneAt(f * 2, 0.055, "square", 0.016, 0, null, 2000);
+      if (critical && step % 4 === 0) {
+        this.toneAt(58, 0.09, "sine", 0.08, 0, 38);
+        this.toneAt(58, 0.08, "sine", 0.06, 0.13, 38);
       }
     }
-    win()  {
-      [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, 0.14, "square", 0.07), i * 85));
+    win() {
+      [523, 659, 784, 1046, 1318].forEach((f, i) => this.toneAt(f, i === 4 ? 0.34 : 0.13, "square", 0.065, i * 0.08));
+      this.toneAt(1046, 0.35, "sine", 0.04, 0.32);
     }
     lose() {
-      [330, 294, 247, 196].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, "sawtooth", 0.06, -20), i * 110));
+      [330, 294, 247, 196].forEach((f, i) => this.toneAt(f, 0.18, "sawtooth", 0.06, i * 0.11, f - 24, 900));
     }
   }
   const sfx = new RetroAudio();
@@ -557,8 +611,8 @@
     $("hud-run-id").textContent = `RUN #${String(state.runCount).padStart(3, "0")}`;
     $("legend-ping").classList.toggle("hidden", !cfg.ping);
     $("side-objective").textContent = cfg.fog
-      ? `Tough mode! Find ${cfg.keys} keys in low light. Watch for the purple sonar ring toward the exit.`
-      : `Collect ${cfg.keys} golden key${cfg.keys > 1 ? "s" : ""} to unlock the exit portal before 60.0s runs out!`;
+      ? `Tough mode! Find ${cfg.keys} keys in low light (${cfg.time}.0s). The gate stays hidden until all keys are collected.`
+      : `Collect ${cfg.keys} golden key${cfg.keys > 1 ? "s" : ""} to spawn the exit portal before ${cfg.time}.0s runs out!`;
 
     const hc = $("hud-avatar").getContext("2d");
     hc.clearRect(0, 0, 32, 32);
@@ -764,6 +818,7 @@
         spawnPopup(state.player.x, state.player.y, `-${WALL_DMG}HP`, "#ff9f43");
         if (state.hp <= 0) {
           state.hp = MAX_HP;
+          state.invulnTimer = 1.2;
           state.player.x = 1;
           state.player.y = 1;
           state.player.rx = 1;
@@ -1354,11 +1409,12 @@
             }
           }
         }
-        // Background music loop (intensifies at last 20s!)
+        // Background music loop (intensifies at last 20s, heartbeat at last 10s!)
+        const critical = state.timeLeft <= 10.0;
         state.musicTimer -= dt;
         if (state.musicTimer <= 0) {
-          sfx.musicBeat(state.musicStep++, intense);
-          state.musicTimer = intense ? 0.2 : 0.42;
+          sfx.musicBeat(state.musicStep++, intense, critical);
+          state.musicTimer = critical ? 0.18 : intense ? 0.2 : 0.42;
         }
         if (state.timeLeft <= 10 && Math.floor(state.timeLeft) < state.lastSecondInt) {
           state.lastSecondInt = Math.floor(state.timeLeft);

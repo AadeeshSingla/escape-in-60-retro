@@ -456,15 +456,13 @@ body.crt-on .hud-value {
   flex-direction: column;
   gap: 8px;
 }
-.maze-topbar { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-pixel); font-size: 8px; }
+.maze-topbar { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; font-family: var(--font-pixel); font-size: 8px; }
 .exit-pill { padding: 4px 8px; border: 2px solid; }
 .exit-pill.locked { color: var(--coral); border-color: var(--coral); background: rgba(255, 79, 109, 0.12); }
 .exit-pill.open { color: var(--emerald); border-color: var(--emerald); background: rgba(52, 245, 161, 0.14); }
 .speed-pill { padding: 4px 8px; border: 2px solid; font-family: var(--font-pixel); font-size: 8px; }
 .speed-pill.boost { color: #38bdf8; border-color: #38bdf8; background: rgba(56, 189, 248, 0.16); }
 .speed-pill.slow { color: var(--coral); border-color: var(--coral); background: rgba(255, 79, 109, 0.16); }
-.hits-pill { padding: 4px 8px; border: 2px solid var(--coral); color: #ffb3c1; background: rgba(255, 79, 109, 0.12); font-family: var(--font-pixel); font-size: 8px; }
-.hits-pill.safe { border-color: var(--border); color: var(--muted); background: transparent; }
 .hp-wrap { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-pixel); font-size: 8px; }
 .hp-label { color: var(--muted); }
 .hp-track { width: 76px; height: 10px; background: #0a1020; border: 2px solid var(--border); overflow: hidden; }
