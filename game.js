@@ -4,13 +4,13 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 17, time: 60, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 4, hitScorePenalty: 150, chaserInterval: 0.28, patrolInterval: 0.36, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 19, time: 70, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 5, hitScorePenalty: 150, chaserInterval: 0.22, patrolInterval: 0.30, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 21, time: 80, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 6, hitScorePenalty: 150, chaserInterval: 0.19, patrolInterval: 0.25, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 17, time: 60, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 135, chaserInterval: 0.31, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 19, time: 70, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 4, hitScorePenalty: 135, chaserInterval: 0.24, patrolInterval: 0.33, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 21, time: 80, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 5, hitScorePenalty: 135, chaserInterval: 0.21, patrolInterval: 0.28, fog: true,  ping: true,  randomExit: true  }
   };
   const MAX_HP = 100;
   const WALL_DMG = 5;
-  const GUARDIAN_DMG = 35;
+  const GUARDIAN_DMG = 30;
   const HEAL_AMOUNT = 35;
   const ORG_EMOJIS = ["🚀", "👾", "🤖", "⚡", "🏆", "🔥", "🛸", "💎", "😎", "🎮"];
 
@@ -679,7 +679,7 @@
     $("result-sub").textContent = won
       ? "Portal reached! Your run was saved to the local leaderboard."
       : "Only successful escapes qualify for the leaderboard.";
-    $("res-time").textContent = `${timeTaken.toFixed(1)}s`;
+    $("res-time").textContent = won ? `${timeTaken.toFixed(1)}s` : `${cfg.time.toFixed(1)}s`;
     $("res-moves").textContent = String(state.moves).padStart(3, "0");
     $("res-score").textContent = won ? String(score) : "—";
 
@@ -718,8 +718,11 @@
   $("btn-pause").addEventListener("click", togglePause);
   $("btn-resume").addEventListener("click", togglePause);
   $("btn-quit").addEventListener("click", () => {
-    if (!state.active) return setView("home");
-    if (!state.paused) togglePause();
+    state.active = false;
+    state.paused = false;
+    $("pause-overlay").classList.add("hidden");
+    $("btn-pause").textContent = "⏸ PAUSE";
+    setView("home");
   });
   $("btn-quit-confirm").addEventListener("click", () => {
     state.active = false;
@@ -755,6 +758,34 @@
     right: [1,  0]
   };
 
+  function respawnPlayer() {
+    const cfg = DIFFICULTIES[state.diff];
+    state.hp = MAX_HP;
+    state.invulnTimer = 2.0;
+    state.speedDebuffTimer = 0;
+    state.wallDmgCooldown = 0;
+    state.player.x = 1;
+    state.player.y = 1;
+    state.player.rx = 1;
+    state.player.ry = 1;
+    state.heldDir = null;
+    state.inputBuffer = null;
+    // Push any guardian too close to start back to a safe tile
+    const exclude = new Set(["1,1", `${state.exit.x},${state.exit.y}`]);
+    for (const en of state.enemies) {
+      const dist = Math.abs(en.x - 1) + Math.abs(en.y - 1);
+      if (dist < 5) {
+        const safe = randomOpenCell(state.grid, exclude, { x: 1, y: 1 }, Math.max(5, cfg.safeDist - 1));
+        en.x = safe.x; en.y = safe.y; en.rx = safe.x; en.ry = safe.y;
+        en.cooldown = 1.6;
+        exclude.add(`${safe.x},${safe.y}`);
+      }
+    }
+    spawnBurst(1, 1, "#ffd447", 22);
+    spawnPopup(1, 1, "RESPAWN!", "#ffd447");
+    sfx.respawn();
+  }
+
   function applyGuardianHit(en) {
     if (state.invulnTimer > 0) return;
     en.cooldown = 1.6;
@@ -781,17 +812,7 @@
     spawnBurst(state.player.x, state.player.y, "#ff4f6d", 16);
 
     if (state.hp <= 0) {
-      // HP depleted: respawn player at start & restore HP
-      state.hp = MAX_HP;
-      state.player.x = 1;
-      state.player.y = 1;
-      state.player.rx = 1;
-      state.player.ry = 1;
-      state.heldDir = null;
-      state.inputBuffer = null;
-      spawnBurst(1, 1, "#ffd447", 22);
-      spawnPopup(1, 1, "RESPAWN!", "#ffd447");
-      sfx.respawn();
+      respawnPlayer();
     } else {
       spawnPopup(state.player.x, state.player.y, `-${GUARDIAN_DMG}HP`, "#ff4f6d");
       sfx.hit();
@@ -817,17 +838,7 @@
         state.hp = Math.max(0, state.hp - WALL_DMG);
         spawnPopup(state.player.x, state.player.y, `-${WALL_DMG}HP`, "#ff9f43");
         if (state.hp <= 0) {
-          state.hp = MAX_HP;
-          state.invulnTimer = 1.2;
-          state.player.x = 1;
-          state.player.y = 1;
-          state.player.rx = 1;
-          state.player.ry = 1;
-          state.heldDir = null;
-          state.inputBuffer = null;
-          spawnBurst(1, 1, "#ffd447", 22);
-          spawnPopup(1, 1, "RESPAWN!", "#ffd447");
-          sfx.respawn();
+          respawnPlayer();
         }
         updateHUD();
       }
@@ -1401,7 +1412,7 @@
               en.x += pick[0];
               en.y += pick[1];
             }
-            en.moveTimer = en.interval * (intense ? 0.88 : 1);
+            en.moveTimer = en.interval * (intense ? 0.92 : 1);
 
             // Check collision when guardian steps onto player
             if (en.cooldown <= 0 && en.x === state.player.x && en.y === state.player.y) {
