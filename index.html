@@ -139,15 +139,15 @@
             <div id="difficulty-grid" class="difficulty-grid" role="radiogroup" aria-label="Difficulty">
               <button type="button" class="diff-card selected" data-diff="easy">
                 <span class="diff-name">EASY</span>
-                <span class="diff-desc">15×15 · 1 Key · Full light</span>
+                <span class="diff-desc">15×15 · 50s · 1 Key · 2 Guardians</span>
               </button>
               <button type="button" class="diff-card" data-diff="medium">
                 <span class="diff-name">MEDIUM</span>
-                <span class="diff-desc">17×17 · 2 Keys · 2 Guardians</span>
+                <span class="diff-desc">17×17 · 52s · 2 Keys · 3 Guardians</span>
               </button>
               <button type="button" class="diff-card" data-diff="tough">
                 <span class="diff-name">TOUGH</span>
-                <span class="diff-desc">19×19 · 3 Keys · Fog &amp; Sonar</span>
+                <span class="diff-desc">19×19 · 55s · 3 Keys · 4 Guardians · Fog</span>
               </button>
             </div>
 
@@ -193,6 +193,8 @@
         <div class="maze-stage">
           <div class="maze-topbar">
             <span id="hud-exit-status" class="exit-pill locked">GATE HIDDEN</span>
+            <span id="hud-hits-status" class="hits-pill">HITS 0/3</span>
+            <span id="hud-shield-status" class="shield-pill hidden">SHIELD</span>
             <span id="hud-speed-status" class="speed-pill hidden">BOOST 4.0s</span>
             <span id="hud-run-id" class="run-id">RUN #001</span>
           </div>
@@ -213,6 +215,7 @@
             <span class="legend-item"><span class="legend-swatch sw-you"></span> YOU</span>
             <span class="legend-item"><span class="legend-swatch sw-key"></span> KEY</span>
             <span class="legend-item"><span class="legend-swatch sw-boost"></span> BOOST</span>
+            <span class="legend-item"><span class="legend-swatch sw-shield"></span> SHIELD</span>
             <span class="legend-item"><span class="legend-swatch sw-enemy"></span> GUARDIAN</span>
             <span class="legend-item"><span class="legend-swatch sw-exit"></span> EXIT</span>
             <span id="legend-ping" class="legend-item hidden"><span class="legend-swatch sw-ping"></span> EXIT PING</span>

@@ -463,6 +463,9 @@ body.crt-on .hud-value {
 .speed-pill { padding: 4px 8px; border: 2px solid; font-family: var(--font-pixel); font-size: 8px; }
 .speed-pill.boost { color: #38bdf8; border-color: #38bdf8; background: rgba(56, 189, 248, 0.16); }
 .speed-pill.slow { color: var(--coral); border-color: var(--coral); background: rgba(255, 79, 109, 0.16); }
+.hits-pill { padding: 4px 8px; border: 2px solid var(--coral); color: #ffb3c1; background: rgba(255, 79, 109, 0.12); font-family: var(--font-pixel); font-size: 8px; }
+.hits-pill.safe { border-color: var(--border); color: var(--muted); background: transparent; }
+.shield-pill { padding: 4px 8px; border: 2px solid #34f5a1; color: #34f5a1; background: rgba(52, 245, 161, 0.16); font-family: var(--font-pixel); font-size: 8px; }
 .hud-value.time-warn { color: #ffae42; }
 .run-id { color: var(--muted); }
 
@@ -510,6 +513,7 @@ body.crt-on .hud-value {
 .sw-you { background: var(--cyan); }
 .sw-key { background: var(--gold); }
 .sw-boost { background: #38bdf8; }
+.sw-shield { background: var(--emerald); border-radius: 50%; }
 .sw-enemy { background: var(--coral); }
 .sw-exit { background: var(--emerald); }
 .sw-ping { background: #a855f7; }

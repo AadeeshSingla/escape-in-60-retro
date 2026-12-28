@@ -4,10 +4,11 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 15, keys: 1, boosters: 2, enemies: 1, fog: false, ping: false },
-    medium: { label: "MEDIUM", size: 17, keys: 2, boosters: 2, enemies: 2, fog: false, ping: false },
-    tough:  { label: "TOUGH",  size: 19, keys: 3, boosters: 3, enemies: 3, fog: true,  ping: true  }
+    easy:   { label: "EASY",   size: 15, time: 50, keys: 1, boosters: 2, shields: 1, enemies: 2, safeDist: 5, hitTimePenalty: 4, hitScorePenalty: 150, chaserInterval: 0.34, patrolInterval: 0.48, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 17, time: 52, keys: 2, boosters: 2, shields: 1, enemies: 3, safeDist: 6, hitTimePenalty: 5, hitScorePenalty: 150, chaserInterval: 0.27, patrolInterval: 0.38, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 19, time: 55, keys: 3, boosters: 2, shields: 1, enemies: 4, safeDist: 6, hitTimePenalty: 6, hitScorePenalty: 150, chaserInterval: 0.22, patrolInterval: 0.30, fog: true,  ping: true,  randomExit: true  }
   };
+  const MAX_HITS = 3;
   const ORG_EMOJIS = ["🚀", "👾", "🤖", "⚡", "🏆", "🔥", "🛸", "💎", "😎", "🎮"];
 
   // Custom 16x16-style pixel runners (drawn on canvas — zero OS emojis!)
@@ -72,6 +73,17 @@
     hit() {
       this.tone(180, 0.14, "sawtooth", 0.08, -90);
       setTimeout(() => this.tone(110, 0.16, "sawtooth", 0.07, -40), 70);
+    }
+    shield() {
+      this.tone(520, 0.08, "sine", 0.07, 260);
+      setTimeout(() => this.tone(780, 0.12, "triangle", 0.06, 200), 60);
+    }
+    shieldBreak() {
+      this.tone(700, 0.09, "triangle", 0.08, -320);
+      setTimeout(() => this.tone(360, 0.12, "sawtooth", 0.06, -160), 55);
+    }
+    respawn() {
+      [392, 330, 262, 196].forEach((f, i) => setTimeout(() => this.tone(f, 0.12, "square", 0.06), i * 60));
     }
     musicBeat(step, intense) {
       if (!this.enabled) return;
@@ -215,14 +227,53 @@
     return grid;
   }
 
-  function randomOpenCell(grid, excludeSet) {
+  function randomOpenCell(grid, excludeSet, minDistFrom = null, minDist = 0) {
     const open = [];
     for (let y = 1; y < grid.length - 1; y++) {
       for (let x = 1; x < grid.length - 1; x++) {
-        if (grid[y][x] === 0 && !excludeSet.has(`${x},${y}`)) open.push({ x, y });
+        if (grid[y][x] === 0 && !excludeSet.has(`${x},${y}`)) {
+          if (minDistFrom) {
+            const d = Math.abs(x - minDistFrom.x) + Math.abs(y - minDistFrom.y);
+            if (d < minDist) continue;
+          }
+          open.push({ x, y });
+        }
       }
     }
+    if (!open.length && minDist > 0) return randomOpenCell(grid, excludeSet, null, 0);
     return open[Math.floor(Math.random() * open.length)] || { x: 1, y: 1 };
+  }
+
+  // BFS next step toward target for active chaser guardian
+  function bfsNextStep(grid, sx, sy, tx, ty) {
+    if (sx === tx && sy === ty) return null;
+    const n = grid.length;
+    const q = [[sx, sy]];
+    const seen = new Set([`${sx},${sy}`]);
+    const parent = new Map();
+    const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    while (q.length) {
+      const [cx, cy] = q.shift();
+      if (cx === tx && cy === ty) break;
+      for (const [dx, dy] of dirs) {
+        const nx = cx + dx, ny = cy + dy;
+        const key = `${nx},${ny}`;
+        if (nx > 0 && nx < n - 1 && ny > 0 && ny < n - 1 && grid[ny][nx] === 0 && !seen.has(key)) {
+          seen.add(key);
+          parent.set(key, [cx, cy]);
+          q.push([nx, ny]);
+        }
+      }
+    }
+    const tKey = `${tx},${ty}`;
+    if (!parent.has(tKey)) return null;
+    let cur = [tx, ty];
+    let prev = parent.get(tKey);
+    while (prev && !(prev[0] === sx && prev[1] === sy)) {
+      cur = prev;
+      prev = parent.get(`${cur[0]},${cur[1]}`);
+    }
+    return [cur[0] - sx, cur[1] - sy];
   }
 
   // ===================== STATE =====================
@@ -242,7 +293,12 @@
     exit: { x: 13, y: 13 },
     keys: [],
     boosters: [],
+    shields: [],
     enemies: [],
+    hasShield: false,
+    hits: 0,
+    hitPenaltyScore: 0,
+    invulnTimer: 0,
     speedBuffTimer: 0,
     speedDebuffTimer: 0,
     musicTimer: 0,
@@ -410,45 +466,61 @@
     state.size = cfg.size;
     state.grid = generateMaze(cfg.size);
     state.player = { x: 1, y: 1, rx: 1, ry: 1, facing: 1 };
-    state.exit = { x: cfg.size - 2, y: cfg.size - 2 };
+    if (cfg.randomExit) {
+      state.exit = randomOpenCell(state.grid, new Set(["1,1"]), { x: 1, y: 1 }, Math.floor(cfg.size * 0.65));
+    } else {
+      state.exit = { x: cfg.size - 2, y: cfg.size - 2 };
+    }
     const used = new Set(["1,1", `${state.exit.x},${state.exit.y}`]);
     state.keys = [];
     for (let i = 0; i < cfg.keys; i++) {
-      const cell = randomOpenCell(state.grid, used);
+      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, 4);
       used.add(`${cell.x},${cell.y}`);
       state.keys.push({ ...cell, collected: false });
     }
     state.boosters = [];
     for (let i = 0; i < cfg.boosters; i++) {
-      const cell = randomOpenCell(state.grid, used);
+      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, 3);
       used.add(`${cell.x},${cell.y}`);
       state.boosters.push({ ...cell, collected: false });
     }
+    state.shields = [];
+    for (let i = 0; i < cfg.shields; i++) {
+      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, 4);
+      used.add(`${cell.x},${cell.y}`);
+      state.shields.push({ ...cell, collected: false });
+    }
     state.enemies = [];
     for (let i = 0; i < cfg.enemies; i++) {
-      const cell = randomOpenCell(state.grid, used);
+      const cell = randomOpenCell(state.grid, used, { x: 1, y: 1 }, cfg.safeDist);
       used.add(`${cell.x},${cell.y}`);
+      const isChaser = i === 0;
       state.enemies.push({
         ...cell,
         rx: cell.x,
         ry: cell.y,
         dir: [1, 0],
-        moveTimer: 0.35 + Math.random() * 0.25,
-        interval: state.diff === "tough" ? 0.42 : state.diff === "medium" ? 0.50 : 0.62,
-        mode: "patrol",
+        moveTimer: 0.45 + Math.random() * 0.25,
+        interval: isChaser ? cfg.chaserInterval : cfg.patrolInterval,
+        role: isChaser ? "chaser" : "patrol",
+        mode: isChaser ? "alert" : "patrol",
         active: true,
         cooldown: 0
       });
     }
+    state.hasShield = false;
+    state.hits = 0;
+    state.hitPenaltyScore = 0;
+    state.invulnTimer = 0;
     state.speedBuffTimer = 0;
     state.speedDebuffTimer = 0;
     state.musicTimer = 0;
     state.musicStep = 0;
     state.keysCollected = 0;
     state.moves = 0;
-    state.timeLeft = 60.0;
+    state.timeLeft = cfg.time;
     state.totalElapsed = 0;
-    state.lastSecondInt = 60;
+    state.lastSecondInt = cfg.time;
     state.trail = [{ x: 1, y: 1, age: 0 }];
     state.particles = [];
     state.popups = [];
@@ -493,6 +565,12 @@
     $("hud-moves").textContent = String(state.moves).padStart(3, "0");
     $("hud-keys").textContent = `${state.keysCollected}/${cfg.keys}`;
 
+    const hitsPill = $("hud-hits-status");
+    hitsPill.textContent = `HITS ${state.hits}/${MAX_HITS}`;
+    hitsPill.className = "hits-pill" + (state.hits === 0 ? " safe" : "");
+
+    $("hud-shield-status").classList.toggle("hidden", !state.hasShield);
+
     const speedPill = $("hud-speed-status");
     if (state.speedBuffTimer > 0) {
       speedPill.textContent = `BOOST ${state.speedBuffTimer.toFixed(1)}s`;
@@ -521,7 +599,7 @@
     const cfg = DIFFICULTIES[state.diff];
     const timeTaken = Math.max(0.1, state.totalElapsed);
     const score = won
-      ? Math.round(1000 + Math.max(0, state.timeLeft) * 20 - state.moves * 3 + (state.diff === "tough" ? 400 : state.diff === "medium" ? 200 : 0))
+      ? Math.max(0, Math.round(1000 + Math.max(0, state.timeLeft) * 20 - state.moves * 3 - state.hitPenaltyScore + (state.diff === "tough" ? 400 : state.diff === "medium" ? 200 : 0)))
       : 0;
 
     $("result-badge").textContent = `${cfg.label} · ${won ? "ESCAPED" : "TIME EXPIRED"}`;
@@ -605,6 +683,50 @@
     right: [1,  0]
   };
 
+  function applyGuardianHit(en) {
+    if (state.invulnTimer > 0) return;
+    en.cooldown = 1.6;
+    state.invulnTimer = 1.2;
+
+    // Shield blocks 1 full hit with zero penalty!
+    if (state.hasShield) {
+      state.hasShield = false;
+      state.shake = 0.14;
+      spawnBurst(state.player.x, state.player.y, "#34f5a1", 18);
+      spawnPopup(state.player.x, state.player.y, "BLOCKED!", "#34f5a1");
+      sfx.shieldBreak();
+      updateHUD();
+      return;
+    }
+
+    const cfg = DIFFICULTIES[state.diff];
+    state.hits += 1;
+    state.timeLeft = Math.max(0, state.timeLeft - cfg.hitTimePenalty);
+    state.hitPenaltyScore += cfg.hitScorePenalty;
+    state.speedDebuffTimer = 2.5;
+    state.speedBuffTimer = 0;
+    state.shake = 0.24;
+    spawnBurst(state.player.x, state.player.y, "#ff4f6d", 16);
+
+    if (state.hits >= MAX_HITS) {
+      // 3rd unshielded hit: respawn player at start & reset hit counter
+      state.hits = 0;
+      state.player.x = 1;
+      state.player.y = 1;
+      state.player.rx = 1;
+      state.player.ry = 1;
+      state.heldDir = null;
+      state.inputBuffer = null;
+      spawnBurst(1, 1, "#ffd447", 22);
+      spawnPopup(1, 1, "RESPAWN!", "#ffd447");
+      sfx.respawn();
+    } else {
+      spawnPopup(state.player.x, state.player.y, `-${cfg.hitTimePenalty}s HIT!`, "#ff4f6d");
+      sfx.hit();
+    }
+    updateHUD();
+  }
+
   function attemptMove(dirName) {
     if (!state.active || state.paused) return false;
     const d = DIRS[dirName];
@@ -628,11 +750,11 @@
     state.trail.push({ x: nx, y: ny, age: 0 });
     if (state.trail.length > 26) state.trail.shift();
     const speedMode = state.speedBuffTimer > 0 ? 1 : state.speedDebuffTimer > 0 ? -1 : 0;
-    state.moveCooldown = speedMode > 0 ? 0.060 : speedMode < 0 ? 0.175 : 0.105;
+    state.moveCooldown = speedMode > 0 ? 0.078 : speedMode < 0 ? 0.220 : 0.130;
     if (speedMode > 0) spawnBurst(nx, ny, "#38bdf8", 4);
     sfx.step(speedMode);
 
-    // Check booster pickup (+50% speed for 4s)
+    // Check booster pickup (+speed for 4s)
     for (const b of state.boosters) {
       if (!b.collected && b.x === nx && b.y === ny) {
         b.collected = true;
@@ -644,16 +766,21 @@
       }
     }
 
-    // Check guardian/enemy hit (-40% speed for 3s)
+    // Check shield booster pickup (blocks 1 hit)
+    for (const sh of state.shields) {
+      if (!sh.collected && sh.x === nx && sh.y === ny) {
+        sh.collected = true;
+        state.hasShield = true;
+        spawnBurst(nx, ny, "#34f5a1", 16);
+        spawnPopup(nx, ny, "SHIELD!", "#34f5a1");
+        sfx.shield();
+      }
+    }
+
+    // Check guardian/enemy hit
     for (const en of state.enemies) {
       if (en.active && en.cooldown <= 0 && en.x === nx && en.y === ny) {
-        en.cooldown = 2.0;
-        state.speedDebuffTimer = 3.0;
-        state.speedBuffTimer = 0;
-        state.shake = 0.22;
-        spawnBurst(nx, ny, "#ff4f6d", 16);
-        spawnPopup(nx, ny, "SLOWED!", "#ff4f6d");
-        sfx.hit();
+        applyGuardianHit(en);
       }
     }
 
@@ -827,6 +954,25 @@
       targetCtx.fillRect(bx - 2, by - 3, 4, 6);
     }
 
+    // Shield Boosters (emerald protective hex/circle)
+    for (const sh of (opts.shields || [])) {
+      if (sh.collected) continue;
+      const sx2 = ox + sh.x * tile + tile / 2;
+      const sy2 = oy + sh.y * tile + tile / 2 + Math.sin(t * 6 + 1) * 1.8;
+      targetCtx.fillStyle = "rgba(52, 245, 161, 0.22)";
+      targetCtx.beginPath();
+      targetCtx.arc(sx2, sy2, tile * 0.36, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.strokeStyle = "#34f5a1";
+      targetCtx.lineWidth = 2.5;
+      targetCtx.beginPath();
+      targetCtx.arc(sx2, sy2, tile * 0.24, 0, Math.PI * 2);
+      targetCtx.stroke();
+      targetCtx.fillStyle = "#eafff5";
+      targetCtx.fillRect(sx2 - 2, sy2 - 4, 4, 8);
+      targetCtx.fillRect(sx2 - 4, sy2 - 2, 8, 4);
+    }
+
     // Guardians / Enemies (minimal pulsing coral pixel invader, smoothly interpolated)
     for (const en of (opts.enemies || [])) {
       if (!en.active) continue;
@@ -883,17 +1029,27 @@
       }
     }
 
-    // Player sprite
+    // Player sprite (flashes during invulnerability, emerald halo when shielded)
     const bob = Math.sin(t * 8) * 0.45;
-    drawRunnerSprite(
-      targetCtx,
-      opts.runnerId || state.runner,
-      ox + player.rx * tile + tile * 0.08,
-      oy + player.ry * tile + tile * 0.04,
-      tile * 0.84,
-      bob,
-      player.facing || 1
-    );
+    const blinkHide = (opts.invulnTimer || 0) > 0 && Math.floor(t * 16) % 2 === 0;
+    if (!blinkHide) {
+      drawRunnerSprite(
+        targetCtx,
+        opts.runnerId || state.runner,
+        ox + player.rx * tile + tile * 0.08,
+        oy + player.ry * tile + tile * 0.04,
+        tile * 0.84,
+        bob,
+        player.facing || 1
+      );
+    }
+    if (opts.hasShield) {
+      targetCtx.strokeStyle = "rgba(52, 245, 161, 0.85)";
+      targetCtx.lineWidth = 2.5;
+      targetCtx.beginPath();
+      targetCtx.arc(ox + (player.rx + 0.5) * tile, oy + (player.ry + 0.5) * tile, tile * 0.48, 0, Math.PI * 2);
+      targetCtx.stroke();
+    }
 
     // Fog-of-war in Tough mode (dims keys & exit too until close!)
     if (opts.fog) {
@@ -908,15 +1064,17 @@
       targetCtx.fillRect(0, 0, w, h);
     }
 
-    // Sonar Exit Ping rings (visible even through fog!)
-    for (const pg of pings) {
-      const cx = ox + (exit.x + 0.5) * tile;
-      const cy = oy + (exit.y + 0.5) * tile;
-      targetCtx.strokeStyle = `rgba(168, 85, 247, ${pg.alpha.toFixed(2)})`;
-      targetCtx.lineWidth = 3;
-      targetCtx.beginPath();
-      targetCtx.arc(cx, cy, pg.r * tile, 0, Math.PI * 2);
-      targetCtx.stroke();
+    // Sonar Exit Ping rings (ONLY after all keys are collected so zero telegraphing!)
+    if (allOpen) {
+      for (const pg of pings) {
+        const cx = ox + (exit.x + 0.5) * tile;
+        const cy = oy + (exit.y + 0.5) * tile;
+        targetCtx.strokeStyle = `rgba(168, 85, 247, ${pg.alpha.toFixed(2)})`;
+        targetCtx.lineWidth = 3;
+        targetCtx.beginPath();
+        targetCtx.arc(cx, cy, pg.r * tile, 0, Math.PI * 2);
+        targetCtx.stroke();
+      }
     }
 
     // Particles
@@ -1085,9 +1243,10 @@
       if (state.active && !state.paused) {
         state.timeLeft -= dt;
         state.totalElapsed += dt;
-        // Update speed buff/debuff & guardian patrol/chase AI
+        // Update speed buff/debuff, invuln frames & guardian patrol/chase AI
         if (state.speedBuffTimer > 0) state.speedBuffTimer = Math.max(0, state.speedBuffTimer - dt);
         if (state.speedDebuffTimer > 0) state.speedDebuffTimer = Math.max(0, state.speedDebuffTimer - dt);
+        if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
         const intense = state.timeLeft <= 20.0;
         const allDirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
         for (const en of state.enemies) {
@@ -1096,52 +1255,37 @@
           en.ry += (en.y - en.ry) * Math.min(1, dt * 14);
           en.moveTimer -= dt;
           if (en.moveTimer <= 0 && en.active) {
-            // Check short sightline chase (same row/col, no wall)
-            let chased = false;
-            const range = state.diff === "tough" ? 6 : 4;
-            if (en.x === state.player.x && Math.abs(en.y - state.player.y) <= range) {
-              const stepY = state.player.y > en.y ? 1 : -1;
-              let clear = true;
-              for (let y = en.y + stepY; y !== state.player.y; y += stepY) {
-                if (state.grid[y][en.x] === 1) { clear = false; break; }
-              }
-              if (clear) { en.dir = [0, stepY]; chased = true; }
-            } else if (en.y === state.player.y && Math.abs(en.x - state.player.x) <= range) {
-              const stepX = state.player.x > en.x ? 1 : -1;
-              let clear = true;
-              for (let x = en.x + stepX; x !== state.player.x; x += stepX) {
-                if (state.grid[en.y][x] === 1) { clear = false; break; }
-              }
-              if (clear) { en.dir = [stepX, 0]; chased = true; }
+            let pick = null;
+            if (en.role === "chaser") {
+              en.mode = "alert";
+              pick = bfsNextStep(state.grid, en.x, en.y, state.player.x, state.player.y);
+            } else {
+              en.mode = "patrol";
             }
-            en.mode = chased ? "alert" : "patrol";
-
-            const options = allDirs.filter(([dx, dy]) => {
-              const nx = en.x + dx, ny = en.y + dy;
-              return ny > 0 && ny < state.size - 1 && nx > 0 && nx < state.size - 1 && state.grid[ny][nx] === 0;
-            });
-            if (options.length) {
-              let pick = options.find(([dx, dy]) => dx === en.dir[0] && dy === en.dir[1]);
-              if (!pick) {
-                const noRev = options.filter(([dx, dy]) => !(dx === -en.dir[0] && dy === -en.dir[1]));
-                const pool = noRev.length ? noRev : options;
-                pick = pool[Math.floor(Math.random() * pool.length)];
+            if (!pick) {
+              const options = allDirs.filter(([dx, dy]) => {
+                const nx = en.x + dx, ny = en.y + dy;
+                return ny > 0 && ny < state.size - 1 && nx > 0 && nx < state.size - 1 && state.grid[ny][nx] === 0;
+              });
+              if (options.length) {
+                pick = options.find(([dx, dy]) => dx === en.dir[0] && dy === en.dir[1]);
+                if (!pick) {
+                  const noRev = options.filter(([dx, dy]) => !(dx === -en.dir[0] && dy === -en.dir[1]));
+                  const pool = noRev.length ? noRev : options;
+                  pick = pool[Math.floor(Math.random() * pool.length)];
+                }
               }
+            }
+            if (pick) {
               en.dir = pick;
               en.x += pick[0];
               en.y += pick[1];
             }
-            en.moveTimer = en.interval * (chased ? 0.78 : 1) * (intense ? 0.85 : 1);
+            en.moveTimer = en.interval * (intense ? 0.88 : 1);
 
             // Check collision when guardian steps onto player
             if (en.cooldown <= 0 && en.x === state.player.x && en.y === state.player.y) {
-              en.cooldown = 2.0;
-              state.speedDebuffTimer = 3.0;
-              state.speedBuffTimer = 0;
-              state.shake = 0.22;
-              spawnBurst(en.x, en.y, "#ff4f6d", 16);
-              spawnPopup(en.x, en.y, "SLOWED!", "#ff4f6d");
-              sfx.hit();
+              applyGuardianHit(en);
             }
           }
         }
@@ -1178,8 +1322,8 @@
           attemptMove(state.heldDir);
         }
 
-        // Tough mode sonar exit ping
-        if (DIFFICULTIES[state.diff].ping) {
+        // Tough mode sonar exit ping (only after all keys are collected!)
+        if (DIFFICULTIES[state.diff].ping && state.keysCollected >= DIFFICULTIES[state.diff].keys) {
           state.pingTimer -= dt;
           if (state.pingTimer <= 0) {
             state.pings.push({ r: 0.4, alpha: 0.9 });
@@ -1226,6 +1370,9 @@
           fog: cfg.fog,
           runnerId: state.runner,
           boosters: state.boosters,
+          shields: state.shields,
+          hasShield: state.hasShield,
+          invulnTimer: state.invulnTimer,
           enemies: state.enemies
         }
       );
