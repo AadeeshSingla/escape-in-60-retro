@@ -689,7 +689,7 @@ kbd {
 .how-steps { list-style: none; padding: 0; margin: 16px 0 22px; display: flex; flex-direction: column; gap: 14px; }
 .how-steps li { display: flex; gap: 12px; align-items: flex-start; }
 .step-num { font-family: var(--font-pixel); font-size: 10px; color: var(--gold); padding-top: 3px; }
-.how-steps strong { display: block; margin-bottom: 3px; }
+.how-steps li > div > strong { display: block; margin-bottom: 3px; }
 .how-steps p { margin: 0; font-size: 13px; color: #b7c9ec; line-height: 1.45; }
 
 /* ==================== RESPONSIVE ==================== */

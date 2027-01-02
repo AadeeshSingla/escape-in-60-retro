@@ -1260,6 +1260,9 @@
     list.sort((a, b) => b.score - a.score || a.time - b.time);
     localStorage.setItem(LB_KEY, JSON.stringify(list.slice(0, 30)));
   }
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  }
   function renderLeaderboard() {
     const body = $("lb-body");
     const all = loadLB();
@@ -1272,11 +1275,11 @@
     body.innerHTML = list.map((e, i) => `
       <tr>
         <td>#${i + 1}</td>
-        <td><strong>${e.emoji ? e.emoji + " " : ""}${e.player}</strong></td>
-        <td>${e.mode.toUpperCase()}</td>
-        <td>${e.time.toFixed(1)}s</td>
+        <td><strong>${e.emoji ? escHtml(e.emoji) + " " : ""}${escHtml(e.player)}</strong></td>
+        <td>${escHtml(String(e.mode).toUpperCase())}</td>
+        <td>${Number(e.time).toFixed(1)}s</td>
         <td>${String(e.moves).padStart(3, "0")}</td>
-        <td class="accent-gold"><strong>${e.score}</strong></td>
+        <td class="accent-gold"><strong>${Number(e.score)}</strong></td>
       </tr>
     `).join("");
   }
@@ -1363,12 +1366,12 @@
     if (state.view === "home") {
       const idx = Math.floor(t * 2.2) % heroPath.length;
       const cur = heroPath[idx];
-      const nxt = heroPath[(idx + 1) % heroPath.length];
-      const f = (t * 2.2) % 1;
+      const nxt = idx + 1 < heroPath.length ? heroPath[idx + 1] : cur;
+      const f = idx + 1 < heroPath.length ? (t * 2.2) % 1 : 0;
       const hp = { rx: cur.x + (nxt.x - cur.x) * f, ry: cur.y + (nxt.y - cur.y) * f, facing: nxt.x >= cur.x ? 1 : -1 };
       renderMaze(
         hctx, heroCanvas.width, heroCanvas.height,
-        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: false }],
+        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx > 11 }],
         heroPath.slice(Math.max(0, idx - 6), idx + 1), [], [], [], t,
         { exitOpen: idx > 11, runnerId: "neon" }
       );
