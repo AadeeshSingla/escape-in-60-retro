@@ -4,13 +4,13 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 17, time: 66, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 2, hitScorePenalty: 50, chaserInterval: 0.38, patrolInterval: 0.48, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 19, time: 76, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.30, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 21, time: 88, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 4, hitScorePenalty: 50, chaserInterval: 0.26, patrolInterval: 0.34, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 17, time: 65, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 2, hitScorePenalty: 50, chaserInterval: 0.37, patrolInterval: 0.48, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 19, time: 75, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.29, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 21, time: 88, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 4, hitScorePenalty: 50, chaserInterval: 0.25, patrolInterval: 0.34, fog: true,  ping: true,  randomExit: true  }
   };
   const MAX_HP = 100;
   const WALL_DMG = 4;
-  const GUARDIAN_DMG = 25;
+  const GUARDIAN_DMG = 24;
   const HEAL_AMOUNT = 35;
   const ORG_EMOJIS = ["🚀", "👾", "🤖", "⚡", "🏆", "🔥", "🛸", "💎", "😎", "🎮"];
 
@@ -251,9 +251,16 @@
     px(2, 2, 2, 1, "#fff6b3");
   }
 
-  // ===================== MAZE GENERATOR (Recursive Backtracker) =====================
-  function generateMaze(size) {
-    // size is odd
+  // ===================== MAZE GENERATOR (12 Distinct Map Archetypes per Difficulty) =====================
+  const MAP_ARCHETYPES = 12;
+  let lastMapVariant = { easy: -1, medium: -1, tough: -1 };
+
+  function generateMaze(size, diffKey = "easy") {
+    // Pick a distinct archetype each run (never repeating the immediately previous one)
+    let variant = Math.floor(Math.random() * MAP_ARCHETYPES);
+    if (variant === lastMapVariant[diffKey]) variant = (variant + 1) % MAP_ARCHETYPES;
+    lastMapVariant[diffKey] = variant;
+
     const grid = Array.from({ length: size }, () => Array(size).fill(1));
     const dirs = [[0, -2], [2, 0], [0, 2], [-2, 0]];
     const shuffle = arr => {
@@ -265,7 +272,11 @@
     };
     function carve(cx, cy) {
       grid[cy][cx] = 0;
-      for (const [dx, dy] of shuffle([...dirs])) {
+      const bias = variant % 4;
+      const ordered = shuffle([...dirs]);
+      if (bias === 1) ordered.sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])); // horizontal corridors
+      if (bias === 2) ordered.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])); // vertical corridors
+      for (const [dx, dy] of ordered) {
         const nx = cx + dx, ny = cy + dy;
         if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1) {
           grid[cy + dy / 2][cx + dx / 2] = 0;
@@ -274,9 +285,27 @@
       }
     }
     carve(1, 1);
-    // Multiple randomized map archetypes so every run feels fresh
-    const style = Math.floor(Math.random() * 3);
-    const loops = Math.floor(size * (style === 1 ? 1.35 : 0.95));
+
+    // Distinct room/arena patterns based on archetype
+    const mid = Math.floor(size / 2);
+    if (variant % 3 === 0) {
+      // Central mini-arena
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) grid[mid + dy][mid + dx] = 0;
+    } else if (variant % 3 === 1) {
+      // Twin side chambers
+      for (let y = 3; y <= 4; y++) for (let x = size - 5; x <= size - 4; x++) grid[y][x] = 0;
+      for (let y = size - 5; y <= size - 4; y++) for (let x = 3; x <= 4; x++) grid[y][x] = 0;
+    } else {
+      // Cross boulevard
+      for (let i = 2; i < size - 2; i++) {
+        if (i % 2 === 0) continue;
+        grid[mid][i] = 0;
+        grid[i][mid] = 0;
+      }
+    }
+
+    // Extra loops for multiple route combinations
+    const loops = Math.floor(size * (0.85 + (variant % 3) * 0.12));
     for (let i = 0; i < loops; i++) {
       const rx = 2 + Math.floor(Math.random() * (size - 4));
       const ry = 2 + Math.floor(Math.random() * (size - 4));
@@ -284,16 +313,6 @@
         const horiz = grid[ry][rx - 1] === 0 && grid[ry][rx + 1] === 0;
         const vert  = grid[ry - 1][rx] === 0 && grid[ry + 1][rx] === 0;
         if (horiz || vert) grid[ry][rx] = 0;
-      }
-    }
-    if (style === 2) {
-      // Carve 2 random small open chambers inside the maze
-      for (let r = 0; r < 2; r++) {
-        const cx = 3 + Math.floor(Math.random() * (size - 6));
-        const cy = 3 + Math.floor(Math.random() * (size - 6));
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) grid[cy + dy][cx + dx] = 0;
-        }
       }
     }
     return grid;
@@ -538,7 +557,7 @@
     const cfg = DIFFICULTIES[state.diff];
     state.runCount += 1;
     state.size = cfg.size;
-    state.grid = generateMaze(cfg.size);
+    state.grid = generateMaze(cfg.size, state.diff);
     state.player = { x: 1, y: 1, rx: 1, ry: 1, facing: 1 };
     if (cfg.randomExit) {
       state.exit = randomOpenCell(state.grid, new Set(["1,1"]), { x: 1, y: 1 }, Math.floor(cfg.size * 0.65));
@@ -1258,7 +1277,7 @@
     [1,0,0,0,1,0,0,0,0,0,1],
     [1,1,1,1,1,1,1,1,1,1,1]
   ];
-  const heroPath = [{x:1,y:1},{x:2,y:1},{x:3,y:1},{x:3,y:2},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
+  const heroPath = [{x:1,y:1},{x:1,y:2},{x:1,y:3},{x:1,y:4},{x:1,y:5},{x:2,y:5},{x:3,y:5},{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
 
   // ===================== LEADERBOARD =====================
   function loadLB() {
@@ -1382,9 +1401,9 @@
       const hp = { rx: cur.x + (nxt.x - cur.x) * f, ry: cur.y + (nxt.y - cur.y) * f, facing: nxt.x >= cur.x ? 1 : -1 };
       renderMaze(
         hctx, heroCanvas.width, heroCanvas.height,
-        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx >= 6 }],
+        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx > 11 }],
         heroPath.slice(Math.max(0, idx - 6), idx + 1), [], [], [], t,
-        { exitOpen: idx >= 6, runnerId: "neon" }
+        { exitOpen: idx > 11, runnerId: "neon" }
       );
     }
 
