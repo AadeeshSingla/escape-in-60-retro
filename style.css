@@ -649,6 +649,14 @@ kbd {
 .lb-table td { padding: 12px 14px; border-bottom: 1px solid rgba(36, 53, 90, 0.55); }
 .lb-empty { text-align: center; color: var(--muted); padding: 28px !important; font-family: var(--font-pixel); font-size: 9px; }
 .lb-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.lb-formula {
+  margin: 10px 0 0;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1.6;
+  color: var(--muted);
+  text-align: center;
+}
 .lb-foot-left { display: flex; gap: 8px; flex-wrap: wrap; }
 .emoji-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .emoji-btn {

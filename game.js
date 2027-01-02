@@ -390,6 +390,7 @@
     hasShield: false,
     hp: MAX_HP,
     wallDmgCooldown: 0,
+    hitsTaken: 0,
     hitPenaltyScore: 0,
     invulnTimer: 0,
     speedBuffTimer: 0,
@@ -610,6 +611,7 @@
     state.hasShield = false;
     state.hp = MAX_HP;
     state.wallDmgCooldown = 0;
+    state.hitsTaken = 0;
     state.hitPenaltyScore = 0;
     state.invulnTimer = 0;
     state.speedBuffTimer = 0;
@@ -726,6 +728,7 @@
         mode: state.diff,
         time: Number(timeTaken.toFixed(1)),
         moves: state.moves,
+        hits: state.hitsTaken,
         score
       });
     } else {
@@ -837,6 +840,7 @@
     const cfg = DIFFICULTIES[state.diff];
     state.hp = Math.max(0, state.hp - GUARDIAN_DMG);
     state.timeLeft = Math.max(0, state.timeLeft - cfg.hitTimePenalty);
+    state.hitsTaken += 1;
     state.hitPenaltyScore += cfg.hitScorePenalty;
     state.speedDebuffTimer = 2.4;
     state.speedBuffTimer = 0;
@@ -1277,7 +1281,15 @@
     [1,0,0,0,1,0,0,0,0,0,1],
     [1,1,1,1,1,1,1,1,1,1,1]
   ];
-  const heroPath = [{x:1,y:1},{x:1,y:2},{x:1,y:3},{x:1,y:4},{x:1,y:5},{x:2,y:5},{x:3,y:5},{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
+  // 100% verified open-corridor path (every cell is 0 in heroGrid, step = 1 tile)
+  const heroPath = [
+    {x:1,y:1},{x:2,y:1},{x:3,y:1},
+    {x:3,y:2},
+    {x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},
+    {x:7,y:4},
+    {x:7,y:5},{x:8,y:5},{x:9,y:5},
+    {x:9,y:6},{x:9,y:7}
+  ];
 
   // ===================== LEADERBOARD =====================
   function loadLB() {
@@ -1299,7 +1311,7 @@
     const list = all.filter(e => state.lbFilter === "all" || e.mode === state.lbFilter).slice(0, 10);
     $("btn-reset-lb").disabled = all.length === 0;
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="6" class="lb-empty">NO ESCAPES RECORDED YET — BE THE FIRST!</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" class="lb-empty">NO ESCAPES RECORDED YET — BE THE FIRST!</td></tr>';
       return;
     }
     body.innerHTML = list.map((e, i) => `
@@ -1309,6 +1321,7 @@
         <td>${escHtml(String(e.mode).toUpperCase())}</td>
         <td>${Number(e.time).toFixed(1)}s</td>
         <td>${String(e.moves).padStart(3, "0")}</td>
+        <td>${e.hits !== undefined ? Number(e.hits) : 0}</td>
         <td class="accent-gold"><strong>${Number(e.score)}</strong></td>
       </tr>
     `).join("");
@@ -1401,9 +1414,9 @@
       const hp = { rx: cur.x + (nxt.x - cur.x) * f, ry: cur.y + (nxt.y - cur.y) * f, facing: nxt.x >= cur.x ? 1 : -1 };
       renderMaze(
         hctx, heroCanvas.width, heroCanvas.height,
-        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx > 11 }],
+        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx >= 6 }],
         heroPath.slice(Math.max(0, idx - 6), idx + 1), [], [], [], t,
-        { exitOpen: idx > 11, runnerId: "neon" }
+        { exitOpen: idx >= 6, runnerId: "neon" }
       );
     }
 
