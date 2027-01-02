@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Escape in 60 — Retro Pixel Edition</title>
+  <link rel="icon" type="image/png" href="assets/makeathon-logo-square.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&family=Inter:wght@400;600;800&display=swap" rel="stylesheet" />
@@ -21,7 +22,7 @@
   <!-- Top Header -->
   <header class="site-header">
     <a href="#home" class="brand" id="brand-home" aria-label="Escape in 60 Home">
-      <span class="brand-badge">E60</span>
+      <img src="assets/mlsc-logo.png" alt="MLSC" class="brand-logo" />
       <span class="brand-text">
         <span class="brand-top">MLSC</span>
         <span class="brand-sub">MAKEATHON 9.0</span>
@@ -44,6 +45,9 @@
     <section id="view-home" class="view active" aria-label="Home">
       <div class="home-grid">
         <div class="home-copy">
+          <div class="brand-lockup">
+            <img src="assets/makeathon-logo-full.png" alt="Makeathon 9.0" class="brand-hero-logo" />
+          </div>
           <div class="eyebrow">
             <span class="eyebrow-dot"></span>
             MLSC PRESENTS · MAKEATHON 9.0
@@ -110,7 +114,7 @@
     <section id="view-setup" class="view" aria-label="Player Setup">
       <div class="panel-wrap">
         <div class="panel-nav">
-          <a href="#home" class="back-link">← BACK</a>
+          <a href="#home" class="back-link"><span class="btn-arrow">←</span><span>BACK</span></a>
           <span class="panel-step">01 / PLAYER SETUP</span>
         </div>
 
@@ -302,7 +306,7 @@
     <section id="view-leaderboard" class="view" aria-label="Leaderboard">
       <div class="panel-wrap">
         <div class="panel-nav">
-          <a href="#home" class="back-link">← BACK</a>
+          <a href="#home" class="back-link"><span class="btn-arrow">←</span><span>BACK</span></a>
           <span class="panel-step">LOCAL DEMO · TOP 10</span>
         </div>
 
@@ -337,7 +341,7 @@
             <button type="button" id="btn-reset-lb" class="btn btn-ghost">RESET LEADERBOARD</button>
             <button type="button" id="btn-org-mode" class="btn btn-ghost">PIXEL MODE</button>
           </div>
-          <button type="button" id="btn-lb-play" class="btn btn-primary">TAKE YOUR SHOT →</button>
+          <button type="button" id="btn-lb-play" class="btn btn-primary"><span>TAKE YOUR SHOT</span><span class="btn-arrow">→</span></button>
         </div>
       </div>
     </section>

@@ -4,9 +4,9 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 17, time: 60, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 135, chaserInterval: 0.31, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 19, time: 70, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 4, hitScorePenalty: 135, chaserInterval: 0.24, patrolInterval: 0.33, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 21, time: 80, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 5, hitScorePenalty: 135, chaserInterval: 0.21, patrolInterval: 0.28, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 17, time: 60, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.31, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 19, time: 70, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 4, hitScorePenalty: 50, chaserInterval: 0.24, patrolInterval: 0.33, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 21, time: 80, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 5, hitScorePenalty: 50, chaserInterval: 0.21, patrolInterval: 0.28, fog: true,  ping: true,  randomExit: true  }
   };
   const MAX_HP = 100;
   const WALL_DMG = 5;
@@ -16,13 +16,13 @@
 
   // Custom 16x16-style pixel runners (drawn on canvas — zero OS emojis!)
   const RUNNERS = [
-    { id: "neon",    name: "NEON ORB",  primary: "#22f3ff", secondary: "#2d7dff", eye: "#04101c" },
-    { id: "bot",     name: "PIXEL BOT", primary: "#34f5a1", secondary: "#1a6e54", eye: "#ffd447" },
-    { id: "ufo",     name: "STAR UFO",  primary: "#c084fc", secondary: "#22f3ff", eye: "#070b14" },
-    { id: "smile",   name: "ARCADE",    primary: "#ffd447", secondary: "#f59e0b", eye: "#1b1400" },
-    { id: "bball",   name: "HOOP BALL", primary: "#ff7838", secondary: "#7c2d12", eye: "#1b0d07" },
-    { id: "striker", name: "STRIKER",   primary: "#f1f5f9", secondary: "#1e293b", eye: "#0f172a" },
-    { id: "gem",     name: "CYBER GEM", primary: "#ff4f9a", secondary: "#a855f7", eye: "#fff5f9" }
+    { id: "neon",    name: "NEON ORB",  primary: "#22f3ff", secondary: "#2d7dff", eye: "#04101c", emoji: "🔵" },
+    { id: "bot",     name: "PIXEL BOT", primary: "#34f5a1", secondary: "#1a6e54", eye: "#ffd447", emoji: "🤖" },
+    { id: "ufo",     name: "STAR UFO",  primary: "#c084fc", secondary: "#22f3ff", eye: "#070b14", emoji: "🛸" },
+    { id: "smile",   name: "ARCADE",    primary: "#ffd447", secondary: "#f59e0b", eye: "#1b1400", emoji: "😎" },
+    { id: "bball",   name: "HOOP BALL", primary: "#ff7838", secondary: "#7c2d12", eye: "#1b0d07", emoji: "🏀" },
+    { id: "striker", name: "STRIKER",   primary: "#f1f5f9", secondary: "#1e293b", eye: "#0f172a", emoji: "⚽" },
+    { id: "gem",     name: "CYBER GEM", primary: "#ff4f9a", secondary: "#a855f7", eye: "#fff5f9", emoji: "💎" }
   ];
 
   // ===================== SOUND SYNTH (Web Audio — Compressor + Noise + Dynamic Music) =====================
@@ -689,8 +689,10 @@
 
     if (won) {
       sfx.win();
+      const runnerObj = RUNNERS.find(r => r.id === state.runner) || RUNNERS[0];
       saveLeaderboardEntry({
         player: state.nickname,
+        emoji: runnerObj.emoji || "🎮",
         mode: state.diff,
         time: Number(timeTaken.toFixed(1)),
         moves: state.moves,
@@ -831,16 +833,20 @@
     const ny = state.player.y + dy;
     if (ny < 0 || ny >= state.size || nx < 0 || nx >= state.size || state.grid[ny][nx] === 1) {
       state.shake = 0.14;
-      spawnBurst(state.player.x + dx * 0.35, state.player.y + dy * 0.35, "#ff4f6d", 5);
+      spawnBurst(state.player.x + dx * 0.35, state.player.y + dy * 0.35, state.hasShield ? "#34f5a1" : "#ff4f6d", 5);
       sfx.bump();
       if (state.wallDmgCooldown <= 0) {
         state.wallDmgCooldown = 0.28;
-        state.hp = Math.max(0, state.hp - WALL_DMG);
-        spawnPopup(state.player.x, state.player.y, `-${WALL_DMG}HP`, "#ff9f43");
-        if (state.hp <= 0) {
-          respawnPlayer();
+        if (state.hasShield) {
+          spawnPopup(state.player.x, state.player.y, "BLOCKED", "#34f5a1");
+        } else {
+          state.hp = Math.max(0, state.hp - WALL_DMG);
+          spawnPopup(state.player.x, state.player.y, `-${WALL_DMG}HP`, "#ff9f43");
+          if (state.hp <= 0) {
+            respawnPlayer();
+          }
+          updateHUD();
         }
-        updateHUD();
       }
       state.moveCooldown = 0.045;
       return false;
@@ -1241,7 +1247,7 @@
     [1,0,0,0,1,0,0,0,0,0,1],
     [1,1,1,1,1,1,1,1,1,1,1]
   ];
-  const heroPath = [{x:1,y:1},{x:1,y:2},{x:1,y:3},{x:1,y:4},{x:1,y:5},{x:2,y:5},{x:3,y:5},{x:4,y:5},{x:5,y:5},{x:5,y:4},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
+  const heroPath = [{x:1,y:1},{x:1,y:2},{x:1,y:3},{x:1,y:4},{x:1,y:5},{x:2,y:5},{x:3,y:5},{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
 
   // ===================== LEADERBOARD =====================
   function loadLB() {
