@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&family=Inter:wght@400;600;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body class="crt-on">
   <!-- CRT Overlay (toggled by PIXEL EDITION button) -->
@@ -147,11 +147,11 @@
               </button>
               <button type="button" class="diff-card" data-diff="medium">
                 <span class="diff-name">MEDIUM</span>
-                <span class="diff-desc">19×19 · 75s · 3 Keys · 2 Guardians</span>
+                <span class="diff-desc">19×19 · 72s · 3 Keys · 2 Guardians</span>
               </button>
               <button type="button" class="diff-card" data-diff="tough">
                 <span class="diff-name">TOUGH</span>
-                <span class="diff-desc">21×21 · 88s · 4 Keys · 3 Guardians · Fog</span>
+                <span class="diff-desc">21×21 · 82s · 4 Keys · 3 Guardians · Fog</span>
               </button>
             </div>
 
@@ -188,7 +188,11 @@
           </div>
           <div class="hud-stat">
             <span class="hud-label">KEYS</span>
-            <span id="hud-keys" class="hud-value accent-gold">0/1</span>
+            <span id="hud-keys" class="hud-value accent-gold">0/2</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">SCORE</span>
+            <span id="hud-score" class="hud-value accent-cyan">1000</span>
           </div>
         </div>
       </div>
@@ -336,7 +340,7 @@
             <tbody id="lb-body"></tbody>
           </table>
         </div>
-        <p class="lb-formula">SCORE = 1000 + (TIME LEFT × 20) − (MOVES × 3) − (HITS × 50) + MODE BONUS (EASY +0 · MEDIUM +200 · TOUGH +400)</p>
+        <p class="lb-formula">SCORE = 1000 + (TIME LEFT × 20) − (MOVES × 3) − (HITS × 50) + NEAR MISS (+50) + MODE BONUS (EASY +0 · MEDIUM +200 · TOUGH +400)</p>
 
         <div class="lb-foot">
           <div class="lb-foot-left">
@@ -362,14 +366,14 @@
           <span class="step-num">01</span>
           <div>
             <strong>Collect All Keys</strong>
-            <p>Easy has 2 keys (65s), Medium has 3 (75s), Tough has 4 (88s) with fog-of-war. The exit gate stays hidden until all keys are collected.</p>
+            <p>Easy has 2 keys (65s), Medium has 3 (72s), Tough has 4 (82s) with fog-of-war. The exit gate stays hidden until all keys are collected.</p>
           </div>
         </li>
         <li>
           <span class="step-num">02</span>
           <div>
             <strong>Use Boosters &amp; Manage HP</strong>
-            <p>Speed (cyan), Shield (green, blocks hits &amp; wall damage), and Heal (pink, +35 HP). Walls deal -4 HP; Guardians deal -24 HP, slow you, and deduct time &amp; score.</p>
+            <p>Speed (cyan), Shield (green, blocks 1 guardian hit), and Heal (pink, +35 HP). Guardians deal -20 HP, slow you, and deduct time &amp; score. Dodging close earns +50 NEAR MISS!</p>
           </div>
         </li>
         <li>
@@ -440,6 +444,6 @@
     </div>
   </div>
 
-  <script src="game.js?v=4"></script>
+  <script src="game.js?v=5"></script>
 </body>
 </html>

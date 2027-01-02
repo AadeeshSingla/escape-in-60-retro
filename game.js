@@ -4,14 +4,15 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 17, time: 65, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 2, hitScorePenalty: 50, chaserInterval: 0.37, patrolInterval: 0.48, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 19, time: 75, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.29, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 21, time: 88, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 4, hitScorePenalty: 50, chaserInterval: 0.25, patrolInterval: 0.34, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 17, time: 65, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 2, hitScorePenalty: 50, chaserInterval: 0.38, patrolInterval: 0.50, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 19, time: 72, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 2, hitScorePenalty: 50, chaserInterval: 0.34, patrolInterval: 0.45, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 21, time: 82, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.28, patrolInterval: 0.37, fog: true,  ping: true,  randomExit: true  }
   };
   const MAX_HP = 100;
-  const WALL_DMG = 4;
-  const GUARDIAN_DMG = 24;
+  const WALL_DMG = 0; // Pac-Man style forgiving corners (no rage damage on wall brush!)
+  const GUARDIAN_DMG = 20;
   const HEAL_AMOUNT = 35;
+  const NEAR_MISS_BONUS = 50;
   const ORG_EMOJIS = ["🚀", "👾", "🤖", "⚡", "🏆", "🔥", "🛸", "💎", "😎", "🎮"];
 
   // Custom 16x16-style pixel runners (drawn on canvas — zero OS emojis!)
@@ -164,8 +165,14 @@
   }
   const sfx = new RetroAudio();
 
-  // ===================== PIXEL SPRITE DRAWER =====================
-  function drawRunnerSprite(ctx, runnerId, x, y, size, bob = 0, facing = 1) {
+  // ===================== PIXEL SPRITE DRAWER (with squash & stretch) =====================
+  function drawRunnerSprite(ctx, runnerId, x, y, size, bob = 0, facing = 1, sx = 1, sy = 1) {
+    ctx.save();
+    const cx = x + size / 2;
+    const cy = y + size * 0.88;
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.translate(-cx, -cy);
     const r = RUNNERS.find(i => i.id === runnerId) || RUNNERS[0];
     const p = size / 12;
     const px = (gx, gy, w, h, col) => {
@@ -230,6 +237,7 @@
       px(3, 3, 3, 2, "#e8feff");
       px(facing >= 0 ? 6 : 4, 6, 2, 2, r.eye);
     }
+    ctx.restore();
   }
 
   function drawPixelKey(ctx, x, y, size, bob = 0) {
@@ -251,12 +259,12 @@
     px(2, 2, 2, 1, "#fff6b3");
   }
 
-  // ===================== MAZE GENERATOR (12 Distinct Map Archetypes per Difficulty) =====================
+  // ===================== TRUE MAZE GENERATOR (12 Distinct Winding Maps per Difficulty) =====================
+  // Algorithms: Recursive Backtracker (winding), Randomized Prim's (branching), Hunt-and-Kill (organic)
   const MAP_ARCHETYPES = 12;
   let lastMapVariant = { easy: -1, medium: -1, tough: -1 };
 
   function generateMaze(size, diffKey = "easy") {
-    // Pick a distinct archetype each run (never repeating the immediately previous one)
     let variant = Math.floor(Math.random() * MAP_ARCHETYPES);
     if (variant === lastMapVariant[diffKey]) variant = (variant + 1) % MAP_ARCHETYPES;
     lastMapVariant[diffKey] = variant;
@@ -270,51 +278,106 @@
       }
       return arr;
     };
-    function carve(cx, cy) {
-      grid[cy][cx] = 0;
-      const bias = variant % 4;
-      const ordered = shuffle([...dirs]);
-      if (bias === 1) ordered.sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])); // horizontal corridors
-      if (bias === 2) ordered.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])); // vertical corridors
-      for (const [dx, dy] of ordered) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1) {
+    const algo = variant % 3;
+    const starts = [[1, 1], [size - 2, 1], [1, size - 2], [Math.floor(size / 2) | 1, Math.floor(size / 2) | 1]];
+    const [sx, sy] = starts[Math.floor(variant / 3) % starts.length];
+
+    if (algo === 0) {
+      // Recursive Backtracker (classic long winding corridors)
+      const stack = [[sx, sy]];
+      grid[sy][sx] = 0;
+      while (stack.length) {
+        const [cx, cy] = stack[stack.length - 1];
+        const nexts = shuffle([...dirs]).filter(([dx, dy]) => {
+          const nx = cx + dx, ny = cy + dy;
+          return nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1;
+        });
+        if (nexts.length) {
+          const [dx, dy] = nexts[0];
           grid[cy + dy / 2][cx + dx / 2] = 0;
-          carve(nx, ny);
+          grid[cy + dy][cx + dx] = 0;
+          stack.push([cx + dx, cy + dy]);
+        } else {
+          stack.pop();
+        }
+      }
+    } else if (algo === 1) {
+      // Randomized Prim's (dense branching intersections, Pac-Man feel)
+      const frontier = [];
+      const addFrontier = (cx, cy) => {
+        for (const [dx, dy] of dirs) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1) {
+            frontier.push([nx, ny, cx + dx / 2, cy + dy / 2]);
+          }
+        }
+      };
+      grid[sy][sx] = 0;
+      addFrontier(sx, sy);
+      while (frontier.length) {
+        const idx = Math.floor(Math.random() * frontier.length);
+        const [nx, ny, wx, wy] = frontier.splice(idx, 1)[0];
+        if (grid[ny][nx] === 1) {
+          grid[wy][wx] = 0;
+          grid[ny][nx] = 0;
+          addFrontier(nx, ny);
+        }
+      }
+    } else {
+      // Hunt-and-Kill (organic twisting mazes with varied dead ends)
+      let cx = sx, cy = sy;
+      grid[cy][cx] = 0;
+      while (true) {
+        const nexts = shuffle([...dirs]).filter(([dx, dy]) => {
+          const nx = cx + dx, ny = cy + dy;
+          return nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1;
+        });
+        if (nexts.length) {
+          const [dx, dy] = nexts[0];
+          grid[cy + dy / 2][cx + dx / 2] = 0;
+          cx += dx; cy += dy;
+          grid[cy][cx] = 0;
+        } else {
+          let found = false;
+          for (let y = 1; y < size - 1 && !found; y += 2) {
+            for (let x = 1; x < size - 1 && !found; x += 2) {
+              if (grid[y][x] === 1) {
+                const neigh = shuffle([...dirs]).filter(([dx, dy]) => {
+                  const nx = x + dx, ny = y + dy;
+                  return nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 0;
+                });
+                if (neigh.length) {
+                  const [dx, dy] = neigh[0];
+                  grid[y][x] = 0;
+                  grid[y + dy / 2][x + dx / 2] = 0;
+                  cx = x; cy = y;
+                  found = true;
+                }
+              }
+            }
+          }
+          if (!found) break;
         }
       }
     }
-    carve(1, 1);
 
-    // Distinct room/arena patterns based on archetype
-    const mid = Math.floor(size / 2);
-    if (variant % 3 === 0) {
-      // Central mini-arena
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) grid[mid + dy][mid + dx] = 0;
-    } else if (variant % 3 === 1) {
-      // Twin side chambers
-      for (let y = 3; y <= 4; y++) for (let x = size - 5; x <= size - 4; x++) grid[y][x] = 0;
-      for (let y = size - 5; y <= size - 4; y++) for (let x = 3; x <= 4; x++) grid[y][x] = 0;
-    } else {
-      // Cross boulevard
-      for (let i = 2; i < size - 2; i++) {
-        if (i % 2 === 0) continue;
-        grid[mid][i] = 0;
-        grid[i][mid] = 0;
-      }
-    }
-
-    // Extra loops for multiple route combinations
-    const loops = Math.floor(size * (0.85 + (variant % 3) * 0.12));
-    for (let i = 0; i < loops; i++) {
+    // Subtle braid loops (just enough alternate routes without breaking maze feel!)
+    const loopCount = Math.floor(size * (0.28 + (variant % 3) * 0.06));
+    let opened = 0;
+    for (let tries = 0; tries < size * 8 && opened < loopCount; tries++) {
       const rx = 2 + Math.floor(Math.random() * (size - 4));
       const ry = 2 + Math.floor(Math.random() * (size - 4));
       if (grid[ry][rx] === 1) {
-        const horiz = grid[ry][rx - 1] === 0 && grid[ry][rx + 1] === 0;
-        const vert  = grid[ry - 1][rx] === 0 && grid[ry + 1][rx] === 0;
-        if (horiz || vert) grid[ry][rx] = 0;
+        const horiz = grid[ry][rx - 1] === 0 && grid[ry][rx + 1] === 0 && grid[ry - 1][rx] === 1 && grid[ry + 1][rx] === 1;
+        const vert  = grid[ry - 1][rx] === 0 && grid[ry + 1][rx] === 0 && grid[ry][rx - 1] === 1 && grid[ry][rx + 1] === 1;
+        if (horiz || vert) {
+          grid[ry][rx] = 0;
+          opened += 1;
+        }
       }
     }
+    // Always guarantee start (1,1) is open
+    grid[1][1] = 0;
     return grid;
   }
 
@@ -392,6 +455,11 @@
     wallDmgCooldown: 0,
     hitsTaken: 0,
     hitPenaltyScore: 0,
+    bonusScore: 0,
+    nearMissCooldown: 0,
+    hitstopTimer: 0,
+    winCelebration: 0,
+    squashTimer: 0,
     invulnTimer: 0,
     speedBuffTimer: 0,
     speedDebuffTimer: 0,
@@ -613,6 +681,11 @@
     state.wallDmgCooldown = 0;
     state.hitsTaken = 0;
     state.hitPenaltyScore = 0;
+    state.bonusScore = 0;
+    state.nearMissCooldown = 0;
+    state.hitstopTimer = 0;
+    state.winCelebration = 0;
+    state.squashTimer = 0;
     state.invulnTimer = 0;
     state.speedBuffTimer = 0;
     state.speedDebuffTimer = 0;
@@ -666,6 +739,12 @@
 
     $("hud-moves").textContent = String(state.moves).padStart(3, "0");
     $("hud-keys").textContent = `${state.keysCollected}/${cfg.keys}`;
+    const scoreEl = $("hud-score");
+    if (scoreEl) {
+      const modeBonus = state.diff === "tough" ? 400 : state.diff === "medium" ? 200 : 0;
+      const liveScore = Math.max(0, Math.round(1000 + Math.max(0, state.timeLeft) * 20 - state.moves * 3 - state.hitPenaltyScore + state.bonusScore + modeBonus));
+      scoreEl.textContent = String(liveScore);
+    }
 
     const hpFill = $("hud-hp-fill");
     const hpPct = Math.max(0, Math.min(100, (state.hp / MAX_HP) * 100));
@@ -703,7 +782,7 @@
     const cfg = DIFFICULTIES[state.diff];
     const timeTaken = Math.max(0.1, state.totalElapsed);
     const score = won
-      ? Math.max(0, Math.round(1000 + Math.max(0, state.timeLeft) * 20 - state.moves * 3 - state.hitPenaltyScore + (state.diff === "tough" ? 400 : state.diff === "medium" ? 200 : 0)))
+      ? Math.max(0, Math.round(1000 + Math.max(0, state.timeLeft) * 20 - state.moves * 3 - state.hitPenaltyScore + state.bonusScore + (state.diff === "tough" ? 400 : state.diff === "medium" ? 200 : 0)))
       : 0;
 
     $("result-badge").textContent = `${cfg.label} · ${won ? "ESCAPED" : "TIME EXPIRED"}`;
@@ -825,6 +904,8 @@
     if (state.invulnTimer > 0) return;
     en.cooldown = 1.6;
     state.invulnTimer = 1.2;
+    state.hitstopTimer = 0.065;
+    state.squashTimer = 0.18;
 
     // Shield blocks 1 full hit with zero penalty!
     if (state.hasShield) {
@@ -866,22 +947,10 @@
     const nx = state.player.x + dx;
     const ny = state.player.y + dy;
     if (ny < 0 || ny >= state.size || nx < 0 || nx >= state.size || state.grid[ny][nx] === 1) {
-      state.shake = 0.14;
-      spawnBurst(state.player.x + dx * 0.35, state.player.y + dy * 0.35, state.hasShield ? "#34f5a1" : "#ff4f6d", 5);
+      state.shake = 0.08;
+      state.squashTimer = 0.10;
+      spawnBurst(state.player.x + dx * 0.35, state.player.y + dy * 0.35, state.hasShield ? "#34f5a1" : "#ff9f43", 4);
       sfx.bump();
-      if (state.wallDmgCooldown <= 0) {
-        state.wallDmgCooldown = 0.28;
-        if (state.hasShield) {
-          spawnPopup(state.player.x, state.player.y, "BLOCKED", "#34f5a1");
-        } else {
-          state.hp = Math.max(0, state.hp - WALL_DMG);
-          spawnPopup(state.player.x, state.player.y, `-${WALL_DMG}HP`, "#ff9f43");
-          if (state.hp <= 0) {
-            respawnPlayer();
-          }
-          updateHUD();
-        }
-      }
       state.moveCooldown = 0.045;
       return false;
     }
@@ -889,6 +958,7 @@
     state.player.x = nx;
     state.player.y = ny;
     state.moves += 1;
+    state.squashTimer = 0.09;
     state.trail.push({ x: nx, y: ny, age: 0 });
     if (state.trail.length > 26) state.trail.shift();
     const speedMode = state.speedBuffTimer > 0 ? 1 : state.speedDebuffTimer > 0 ? -1 : 0;
@@ -943,6 +1013,7 @@
       if (!k.collected && k.x === nx && k.y === ny) {
         k.collected = true;
         state.keysCollected += 1;
+        state.hitstopTimer = 0.05;
         spawnBurst(nx, ny, "#ffd447", 18);
         spawnPopup(nx, ny, "KEY!", "#ffd447");
         if (state.keysCollected >= cfg.keys) {
@@ -955,11 +1026,17 @@
       }
     }
 
-    // Check exit
-    if (nx === state.exit.x && ny === state.exit.y && state.keysCollected >= cfg.keys) {
+    // Check exit (triggers 0.6s confetti celebration pause before result screen!)
+    if (nx === state.exit.x && ny === state.exit.y && state.keysCollected >= cfg.keys && state.winCelebration <= 0) {
       spawnBurst(nx, ny, "#22f3ff", 24);
+      spawnBurst(nx, ny, "#ffd447", 20);
+      spawnBurst(nx, ny, "#34f5a1", 18);
+      spawnPopup(nx, ny, "ESCAPED!", "#34f5a1");
+      sfx.win();
+      state.winCelebration = 0.65;
+      state.heldDir = null;
+      state.inputBuffer = null;
       updateHUD();
-      finishRun(true);
       return true;
     }
 
@@ -1143,7 +1220,7 @@
       targetCtx.fillRect(hx - s * 0.5, hy + s * 0.8, s, s * 0.7);
     }
 
-    // Guardians / Enemies (minimal pulsing coral pixel invader, smoothly interpolated)
+    // Guardians / Enemies (distinct chaser horns + ! alert vs rounder patrol drone)
     for (const en of (opts.enemies || [])) {
       if (!en.active) continue;
       const gx = en.rx !== undefined ? en.rx : en.x;
@@ -1151,16 +1228,36 @@
       const ex2 = ox + gx * tile + tile * 0.16;
       const ey2 = oy + gy * tile + tile * 0.16 + Math.sin(t * 6 + en.x) * 1.8;
       const es = tile * 0.68;
-      const alertGlow = en.mode === "alert" ? "rgba(255, 190, 60, 0.36)" : "rgba(255, 79, 109, 0.24)";
+      const isChaser = en.role === "chaser";
+      const alertGlow = isChaser ? "rgba(255, 190, 60, 0.34)" : "rgba(255, 79, 109, 0.22)";
       targetCtx.fillStyle = alertGlow;
       targetCtx.fillRect(ex2 - 3, ey2 - 3, es + 6, es + 6);
-      targetCtx.fillStyle = en.cooldown > 0 ? "#ff99ab" : "#ff4f6d";
+      targetCtx.fillStyle = en.cooldown > 0 ? "#ff99ab" : (isChaser ? "#ff4f6d" : "#e11d48");
+      if (isChaser) {
+        // Spiky pixel horns on chaser
+        targetCtx.fillRect(ex2 + es * 0.05, ey2 - es * 0.22, es * 0.22, es * 0.26);
+        targetCtx.fillRect(ex2 + es * 0.73, ey2 - es * 0.22, es * 0.22, es * 0.26);
+      }
       targetCtx.fillRect(ex2, ey2, es, es * 0.8);
       targetCtx.fillStyle = "#060912";
       targetCtx.fillRect(ex2 + es * 0.2, ey2 + es * 0.25, es * 0.18, es * 0.18);
       targetCtx.fillRect(ex2 + es * 0.62, ey2 + es * 0.25, es * 0.18, es * 0.18);
+      if (isChaser) {
+        // Glowing amber pupil
+        targetCtx.fillStyle = "#ffd447";
+        targetCtx.fillRect(ex2 + es * 0.25, ey2 + es * 0.3, es * 0.09, es * 0.09);
+        targetCtx.fillRect(ex2 + es * 0.67, ey2 + es * 0.3, es * 0.09, es * 0.09);
+      }
       targetCtx.fillStyle = "#ffd447";
       targetCtx.fillRect(ex2 + es * 0.25, ey2 + es * 0.56, es * 0.5, es * 0.1);
+      // Bouncing ! alert telegraph when chaser is close
+      const dist = Math.abs(en.x - Math.round(player.rx)) + Math.abs(en.y - Math.round(player.ry));
+      if (isChaser && dist <= 4) {
+        targetCtx.fillStyle = "#ffd447";
+        targetCtx.font = `bold ${Math.max(11, Math.round(tile * 0.42))}px "Press Start 2P", monospace`;
+        targetCtx.textAlign = "center";
+        targetCtx.fillText("!", ex2 + es / 2, ey2 - 5 + Math.sin(t * 14) * 2);
+      }
     }
 
     // Keys
@@ -1199,9 +1296,12 @@
       }
     }
 
-    // Player sprite (flashes during invulnerability, emerald halo when shielded)
+    // Player sprite (flashes during invulnerability, emerald halo when shielded, squash/stretch)
     const bob = Math.sin(t * 8) * 0.45;
     const blinkHide = (opts.invulnTimer || 0) > 0 && Math.floor(t * 16) % 2 === 0;
+    const sq = opts.squash || 0;
+    const sx = 1 + sq * 0.22;
+    const sy = 1 - sq * 0.20;
     if (!blinkHide) {
       drawRunnerSprite(
         targetCtx,
@@ -1210,7 +1310,9 @@
         oy + player.ry * tile + tile * 0.04,
         tile * 0.84,
         bob,
-        player.facing || 1
+        player.facing || 1,
+        sx,
+        sy
       );
     }
     if (opts.hasShield) {
@@ -1234,7 +1336,7 @@
       targetCtx.fillRect(0, 0, w, h);
     }
 
-    // Sonar Exit Ping rings (ONLY after all keys are collected so zero telegraphing!)
+    // Sonar Exit Ping rings + diegetic exit compass chevron (ONLY after all keys are collected!)
     if (allOpen) {
       for (const pg of pings) {
         const cx = ox + (exit.x + 0.5) * tile;
@@ -1244,6 +1346,29 @@
         targetCtx.beginPath();
         targetCtx.arc(cx, cy, pg.r * tile, 0, Math.PI * 2);
         targetCtx.stroke();
+      }
+      if (opts.showCompass) {
+        const px = ox + (player.rx + 0.5) * tile;
+        const py = oy + (player.ry + 0.5) * tile;
+        const exC = ox + (exit.x + 0.5) * tile;
+        const eyC = oy + (exit.y + 0.5) * tile;
+        const dist = Math.hypot(exC - px, eyC - py);
+        if (dist > tile * 1.4) {
+          const ang = Math.atan2(eyC - py, exC - px);
+          const ax = px + Math.cos(ang) * (tile * 0.92);
+          const ay = py + Math.sin(ang) * (tile * 0.92);
+          targetCtx.save();
+          targetCtx.translate(ax, ay);
+          targetCtx.rotate(ang);
+          targetCtx.fillStyle = "#34f5a1";
+          targetCtx.beginPath();
+          targetCtx.moveTo(7, 0);
+          targetCtx.lineTo(-4, -5);
+          targetCtx.lineTo(-4, 5);
+          targetCtx.closePath();
+          targetCtx.fill();
+          targetCtx.restore();
+        }
       }
     }
 
@@ -1405,26 +1530,55 @@
     lastTs = ts;
     const t = ts / 1000;
 
-    // Animated home preview
+    // Animated home preview (attract mode with patrolling guardian & PRESS PLAY pulse)
     if (state.view === "home") {
       const idx = Math.floor(t * 2.2) % heroPath.length;
       const cur = heroPath[idx];
       const nxt = idx + 1 < heroPath.length ? heroPath[idx + 1] : cur;
       const f = idx + 1 < heroPath.length ? (t * 2.2) % 1 : 0;
       const hp = { rx: cur.x + (nxt.x - cur.x) * f, ry: cur.y + (nxt.y - cur.y) * f, facing: nxt.x >= cur.x ? 1 : -1 };
+      const gIdx = Math.floor(t * 1.4) % 4;
+      const gxPos = [1, 2, 3, 2][gIdx];
+      const demoEnemies = [{ x: gxPos, y: 5, rx: gxPos, ry: 5, role: "chaser", mode: "alert", active: true, cooldown: 0 }];
       renderMaze(
         hctx, heroCanvas.width, heroCanvas.height,
         heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx >= 6 }],
         heroPath.slice(Math.max(0, idx - 6), idx + 1), [], [], [], t,
-        { exitOpen: idx >= 6, runnerId: "neon" }
+        { exitOpen: idx >= 6, runnerId: "neon", enemies: demoEnemies, showCompass: false }
       );
+      if (Math.floor(t * 2) % 2 === 0) {
+        hctx.fillStyle = "rgba(7, 11, 20, 0.72)";
+        hctx.fillRect(heroCanvas.width / 2 - 74, 10, 148, 22);
+        hctx.fillStyle = "#ffd447";
+        hctx.font = 'bold 9px "Press Start 2P", monospace';
+        hctx.textAlign = "center";
+        hctx.fillText("PRESS PLAY NOW", heroCanvas.width / 2, 24);
+      }
     }
 
     // Active game update & render
     if (state.view === "play" && state.grid.length) {
       if (state.active && !state.paused) {
-        state.timeLeft -= dt;
-        state.totalElapsed += dt;
+        if (state.winCelebration > 0) {
+          state.winCelebration -= dt;
+          for (let i = state.particles.length - 1; i >= 0; i--) {
+            const p = state.particles[i];
+            p.gx += p.vx * dt; p.gy += p.vy * dt; p.life -= dt;
+            if (p.life <= 0) state.particles.splice(i, 1);
+          }
+          for (let i = state.popups.length - 1; i >= 0; i--) {
+            const pop = state.popups[i];
+            pop.gy -= dt * 1.1; pop.life -= dt * 0.9;
+            if (pop.life <= 0) state.popups.splice(i, 1);
+          }
+          if (state.winCelebration <= 0) finishRun(true);
+        } else if (state.hitstopTimer > 0) {
+          state.hitstopTimer -= dt;
+        } else {
+          if (state.squashTimer > 0) state.squashTimer = Math.max(0, state.squashTimer - dt);
+          if (state.nearMissCooldown > 0) state.nearMissCooldown = Math.max(0, state.nearMissCooldown - dt);
+          state.timeLeft -= dt;
+          state.totalElapsed += dt;
         // Update speed buff/debuff, invuln frames & guardian patrol/chase AI
         if (state.speedBuffTimer > 0) state.speedBuffTimer = Math.max(0, state.speedBuffTimer - dt);
         if (state.speedDebuffTimer > 0) state.speedDebuffTimer = Math.max(0, state.speedDebuffTimer - dt);
@@ -1466,9 +1620,14 @@
             }
             en.moveTimer = en.interval * (intense ? 0.95 : 1);
 
-            // Check collision when guardian steps onto player
+            // Check collision OR near-miss bonus when guardian steps
             if (en.cooldown <= 0 && en.x === state.player.x && en.y === state.player.y) {
               applyGuardianHit(en);
+            } else if (state.nearMissCooldown <= 0 && Math.abs(en.x - state.player.x) + Math.abs(en.y - state.player.y) === 1) {
+              state.nearMissCooldown = 2.0;
+              state.bonusScore += NEAR_MISS_BONUS;
+              spawnPopup(state.player.x, state.player.y - 0.3, `+${NEAR_MISS_BONUS} CLOSE!`, "#22f3ff");
+              sfx.ping();
             }
           }
         }
@@ -1537,6 +1696,7 @@
         }
         if (state.shake > 0) state.shake = Math.max(0, state.shake - dt);
         updateHUD();
+        }
       }
 
       const cfg = DIFFICULTIES[state.diff];
@@ -1558,6 +1718,8 @@
           heals: state.heals,
           hasShield: state.hasShield,
           invulnTimer: state.invulnTimer,
+          squash: state.squashTimer > 0 ? Math.min(1, state.squashTimer / 0.1) : 0,
+          showCompass: true,
           enemies: state.enemies
         }
       );
