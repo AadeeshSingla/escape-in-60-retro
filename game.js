@@ -4,13 +4,13 @@
   // ===================== CONFIG & STORAGE =====================
   const LB_KEY = "escape60_retro_lb_v1";
   const DIFFICULTIES = {
-    easy:   { label: "EASY",   size: 17, time: 60, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.31, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
-    medium: { label: "MEDIUM", size: 19, time: 70, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 4, hitScorePenalty: 50, chaserInterval: 0.24, patrolInterval: 0.33, fog: false, ping: false, randomExit: false },
-    tough:  { label: "TOUGH",  size: 21, time: 80, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 5, hitScorePenalty: 50, chaserInterval: 0.21, patrolInterval: 0.28, fog: true,  ping: true,  randomExit: true  }
+    easy:   { label: "EASY",   size: 17, time: 66, keys: 2, boosters: 2, shields: 1, heals: 1, enemies: 1, safeDist: 6, hitTimePenalty: 2, hitScorePenalty: 50, chaserInterval: 0.38, patrolInterval: 0.48, fog: false, ping: false, randomExit: false },
+    medium: { label: "MEDIUM", size: 19, time: 76, keys: 3, boosters: 2, shields: 1, heals: 1, enemies: 2, safeDist: 6, hitTimePenalty: 3, hitScorePenalty: 50, chaserInterval: 0.30, patrolInterval: 0.40, fog: false, ping: false, randomExit: false },
+    tough:  { label: "TOUGH",  size: 21, time: 88, keys: 4, boosters: 2, shields: 1, heals: 1, enemies: 3, safeDist: 7, hitTimePenalty: 4, hitScorePenalty: 50, chaserInterval: 0.26, patrolInterval: 0.34, fog: true,  ping: true,  randomExit: true  }
   };
   const MAX_HP = 100;
-  const WALL_DMG = 5;
-  const GUARDIAN_DMG = 30;
+  const WALL_DMG = 4;
+  const GUARDIAN_DMG = 25;
   const HEAL_AMOUNT = 35;
   const ORG_EMOJIS = ["🚀", "👾", "🤖", "⚡", "🏆", "🔥", "🛸", "💎", "😎", "🎮"];
 
@@ -274,8 +274,9 @@
       }
     }
     carve(1, 1);
-    // Extra loops for multiple route combinations
-    const loops = Math.floor(size * 0.85);
+    // Multiple randomized map archetypes so every run feels fresh
+    const style = Math.floor(Math.random() * 3);
+    const loops = Math.floor(size * (style === 1 ? 1.35 : 0.95));
     for (let i = 0; i < loops; i++) {
       const rx = 2 + Math.floor(Math.random() * (size - 4));
       const ry = 2 + Math.floor(Math.random() * (size - 4));
@@ -283,6 +284,16 @@
         const horiz = grid[ry][rx - 1] === 0 && grid[ry][rx + 1] === 0;
         const vert  = grid[ry - 1][rx] === 0 && grid[ry + 1][rx] === 0;
         if (horiz || vert) grid[ry][rx] = 0;
+      }
+    }
+    if (style === 2) {
+      // Carve 2 random small open chambers inside the maze
+      for (let r = 0; r < 2; r++) {
+        const cx = 3 + Math.floor(Math.random() * (size - 6));
+        const cy = 3 + Math.floor(Math.random() * (size - 6));
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) grid[cy + dy][cx + dx] = 0;
+        }
       }
     }
     return grid;
@@ -1247,7 +1258,7 @@
     [1,0,0,0,1,0,0,0,0,0,1],
     [1,1,1,1,1,1,1,1,1,1,1]
   ];
-  const heroPath = [{x:1,y:1},{x:1,y:2},{x:1,y:3},{x:1,y:4},{x:1,y:5},{x:2,y:5},{x:3,y:5},{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
+  const heroPath = [{x:1,y:1},{x:2,y:1},{x:3,y:1},{x:3,y:2},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5},{x:9,y:5},{x:9,y:6},{x:9,y:7}];
 
   // ===================== LEADERBOARD =====================
   function loadLB() {
@@ -1371,9 +1382,9 @@
       const hp = { rx: cur.x + (nxt.x - cur.x) * f, ry: cur.y + (nxt.y - cur.y) * f, facing: nxt.x >= cur.x ? 1 : -1 };
       renderMaze(
         hctx, heroCanvas.width, heroCanvas.height,
-        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx > 11 }],
+        heroGrid, hp, { x: 9, y: 7 }, [{ x: 5, y: 3, collected: idx >= 6 }],
         heroPath.slice(Math.max(0, idx - 6), idx + 1), [], [], [], t,
-        { exitOpen: idx > 11, runnerId: "neon" }
+        { exitOpen: idx >= 6, runnerId: "neon" }
       );
     }
 
@@ -1421,7 +1432,7 @@
               en.x += pick[0];
               en.y += pick[1];
             }
-            en.moveTimer = en.interval * (intense ? 0.92 : 1);
+            en.moveTimer = en.interval * (intense ? 0.95 : 1);
 
             // Check collision when guardian steps onto player
             if (en.cooldown <= 0 && en.x === state.player.x && en.y === state.player.y) {
